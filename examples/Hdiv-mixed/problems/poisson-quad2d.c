@@ -19,7 +19,6 @@
 
 #include "../include/setup-libceed.h"
 #include "../include/problems.h"
-#include "../qfunctions/setup-geo2d.h"
 #include "../qfunctions/poisson-quad2d.h"
 // Hdiv_POISSON_QUAD2D is registered in cl-option.c
 PetscErrorCode Hdiv_POISSON_QUAD2D(ProblemData *problem_data, void *ctx) {
@@ -34,10 +33,8 @@ PetscErrorCode Hdiv_POISSON_QUAD2D(ProblemData *problem_data, void *ctx) {
   //               SET UP POISSON_QUAD2D
   // ------------------------------------------------------
   problem_data->elem_node               = 4;
-  problem_data->geo_data_size           = 5;
+  problem_data->geo_data_size           = 1;
   problem_data->quadrature_mode         = CEED_GAUSS;
-  problem_data->setup_geo               = SetupGeo2D;
-  problem_data->setup_geo_loc           = SetupGeo2D_loc;
   problem_data->residual                = PoissonQuadF;
   problem_data->residual_loc            = PoissonQuadF_loc;
   problem_data->setup_rhs               = SetupRhs;
