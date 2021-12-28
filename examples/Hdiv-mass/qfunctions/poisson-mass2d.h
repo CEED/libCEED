@@ -40,7 +40,7 @@ CEED_QFUNCTION(SetupMass)(void *ctx, CeedInt Q, const CeedScalar *const *in,
   // *INDENT-OFF*
   // Inputs
   const CeedScalar (*w) = in[0],
-                   (*J)[2][CEED_Q_VLA] = (const CeedScalar(*)[2][CEED_Q_VLA])in[1],
+                   (*dxdX)[2][CEED_Q_VLA] = (const CeedScalar(*)[2][CEED_Q_VLA])in[1],
                    (*u)[CEED_Q_VLA] = (const CeedScalar(*)[CEED_Q_VLA])in[2];
 
   // Outputs
@@ -50,12 +50,11 @@ CEED_QFUNCTION(SetupMass)(void *ctx, CeedInt Q, const CeedScalar *const *in,
   // Quadrature Point Loop
   CeedPragmaSIMD
   for (CeedInt i=0; i<Q; i++) {
-    //printf("u1 %f\n",u[0][i]);
     // *INDENT-OFF*
-    // Setup, JJ = dx/dX
-    const CeedScalar JJ[2][2] = {{J[0][0][i], J[1][0][i]},
-                                 {J[0][1][i], J[1][1][i]}};
-    const CeedScalar detJ = JJ[0][0]*JJ[1][1] - JJ[0][1]*JJ[1][0];
+    // Setup, J = dx/dX
+    const CeedScalar J[2][2] = {{dxdX[0][0][i], dxdX[1][0][i]},
+                                {dxdX[0][1][i], dxdX[1][1][i]}};
+    const CeedScalar detJ = J[0][0]*J[1][1] - J[0][1]*J[1][0];
 
     const CeedScalar u1[2]   = {u[0][i], u[1][i]};
     // *INDENT-ON*
@@ -66,7 +65,7 @@ CEED_QFUNCTION(SetupMass)(void *ctx, CeedInt Q, const CeedScalar *const *in,
       for (CeedInt k = 0; k < 2; k++) {
         JTJ[j][k] = 0;
         for (CeedInt m = 0; m < 2; m++)
-          JTJ[j][k] += JJ[m][j] * JJ[m][k];
+          JTJ[j][k] += J[m][j] * J[m][k];
       }
     }
     // 2) Compute Piola map J^T*J*u * w /detJ

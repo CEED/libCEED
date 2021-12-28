@@ -39,34 +39,34 @@ CEED_QFUNCTION(SetupRhs)(void *ctx, const CeedInt Q,
                          CeedScalar *const *out) {
   // *INDENT-OFF*
   // Inputs
-  const CeedScalar (*x) = in[0],
+  const CeedScalar (*coords) = in[0],
                    (*w) = in[1],
-                   (*J)[2][CEED_Q_VLA] = (const CeedScalar(*)[2][CEED_Q_VLA])in[2];
+                   (*dxdX)[2][CEED_Q_VLA] = (const CeedScalar(*)[2][CEED_Q_VLA])in[2];
   // Outputs
   //CeedScalar (*rhs)[CEED_Q_VLA] = (CeedScalar(*)[CEED_Q_VLA])out[0];
-  CeedScalar (*rhs) = out[0];
+  CeedScalar (*true_soln) = out[0], (*rhs) = out[1];
 
   // Quadrature Point Loop
-  //printf("--------------------\n");
-  //printf("inside qfunction poisson-rhs2d.h CEED_Q_VLA: %d, Q: %d \n",CEED_Q_VLA, Q);
-  //printf("--------------------\n");
   CeedPragmaSIMD
   for (CeedInt i=0; i<Q; i++) {
-    // Setup, JJ = dx/dX
-    const CeedScalar JJ[2][2] = {{J[0][0][i], J[1][0][i]},
-                                 {J[0][1][i], J[1][1][i]}};
+    // Setup, (x,y) and J = dx/dX
+    CeedScalar x = coords[i+0*Q], y = coords[i+1*Q];
+    const CeedScalar J[2][2] = {{dxdX[0][0][i], dxdX[1][0][i]},
+                                {dxdX[0][1][i], dxdX[1][1][i]}};
     // *INDENT-ON*
     // Compute J^T*ue
-    CeedScalar ue[2] = {x[i] - x[i+1*Q], x[i] + x[i+1*Q]};
+    CeedScalar ue[2] = {x-y, x+y};
     CeedScalar rhs1[2];
     for (CeedInt k = 0; k < 2; k++) {
       rhs1[k] = 0;
       for (CeedInt m = 0; m < 2; m++)
-        rhs1[k] += JJ[m][k] * ue[m];
+        rhs1[k] += J[m][k] * ue[m];
     }
     // Component 1
+    true_soln[i+0*Q] = ue[0];
     rhs[i+0*Q] = rhs1[0] * w[i];
     // Component 2
+    true_soln[i+1*Q] = ue[1];
     rhs[i+1*Q] = rhs1[1] * w[i];
   } // End of Quadrature Point Loop
   return 0;
