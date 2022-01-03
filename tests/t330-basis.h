@@ -58,7 +58,7 @@ static void BuildHdivQuadrilateral(CeedInt q, CeedScalar *q_ref, CeedScalar *q_w
   // Divergence operator; Divergence of nodal basis for ref element
   CeedScalar D[8] = {0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25};
   CeedScalar Bx[8], By[8];
-  CeedScalar X[2];
+  CeedScalar x[2];
 
   // Loop over quadrature points
   for (CeedInt i = 0; i < q; i++) {
