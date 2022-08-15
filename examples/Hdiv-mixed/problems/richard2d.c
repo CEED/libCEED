@@ -22,10 +22,12 @@
 #include "../qfunctions/richard-true2d.h"
 #include "../qfunctions/richard-ics2d.h"
 #include "../qfunctions/darcy-error2d.h"
+#include "../qfunctions/post-processing2d.h"
 //#include "../qfunctions/pressure-boundary2d.h"
 #include "petscsystypes.h"
 
-PetscErrorCode Hdiv_RICHARD2D(Ceed ceed, ProblemData problem_data, void *ctx) {
+PetscErrorCode Hdiv_RICHARD2D(Ceed ceed, ProblemData problem_data, DM dm,
+                              void *ctx) {
   AppCtx               app_ctx = *(AppCtx *)ctx;
   RICHARDContext       richard_ctx;
   CeedQFunctionContext richard_context;
@@ -59,7 +61,12 @@ PetscErrorCode Hdiv_RICHARD2D(Ceed ceed, ProblemData problem_data, void *ctx) {
   problem_data->error_loc               = DarcyError2D_loc;
   //problem_data->bc_pressure             = BCPressure2D;
   //problem_data->bc_pressure_loc         = BCPressure2D_loc;
+  problem_data->post_rhs                = PostProcessingRhs2D;
+  problem_data->post_rhs_loc            = PostProcessingRhs2D_loc;
+  problem_data->post_mass               = PostProcessingMass2D;
+  problem_data->post_mass_loc           = PostProcessingMass2D_loc;
   problem_data->has_ts                  = PETSC_TRUE;
+  problem_data->view_solution           = app_ctx->view_solution;
 
   // ------------------------------------------------------
   //              Command line Options
@@ -85,6 +92,10 @@ PetscErrorCode Hdiv_RICHARD2D(Ceed ceed, ProblemData problem_data, void *ctx) {
                                 app_ctx->t_final, &app_ctx->t_final, NULL));
   PetscOptionsEnd();
 
+  PetscReal domain_min[2], domain_max[2], domain_size[2];
+  PetscCall( DMGetBoundingBox(dm, domain_min, domain_max) );
+  for (PetscInt i=0; i<2; i++) domain_size[i] = domain_max[i] - domain_min[i];
+
   richard_ctx->kappa = kappa;
   richard_ctx->alpha_a = alpha_a;
   richard_ctx->b_a = b_a;
@@ -95,6 +106,9 @@ PetscErrorCode Hdiv_RICHARD2D(Ceed ceed, ProblemData problem_data, void *ctx) {
   richard_ctx->gamma = 5.;
   richard_ctx->t = 0.;
   richard_ctx->t_final = app_ctx->t_final;
+  richard_ctx->lx = domain_size[0];
+  richard_ctx->ly = domain_size[1];
+
   CeedQFunctionContextCreate(ceed, &richard_context);
   CeedQFunctionContextSetData(richard_context, CEED_MEM_HOST, CEED_COPY_VALUES,
                               sizeof(*richard_ctx), richard_ctx);
