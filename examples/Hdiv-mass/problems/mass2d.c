@@ -17,21 +17,15 @@
 /// @file
 /// Utility functions for setting up POISSON_QUAD2D
 
-#include "../include/problems.h"
+#include "../include/register-problem.h"
 #include "../include/setup-libceed.h"
 #include "../qfunctions/poisson-error2d.h"
 #include "../qfunctions/poisson-mass2d.h"
 #include "../qfunctions/poisson-rhs2d.h"
 
 // Hdiv_POISSON_MASS2D is registered in cl-option.c
-PetscErrorCode Hdiv_POISSON_MASS2D(ProblemData *problem_data, void *ctx) {
-  User     user = *(User *)ctx;
-  MPI_Comm comm = PETSC_COMM_WORLD;
-  PetscInt ierr;
+PetscErrorCode Hdiv_POISSON_MASS2D(ProblemData problem_data, void *ctx) {
   PetscFunctionBeginUser;
-
-  ierr = PetscCalloc1(1, &user->phys->pq2d_ctx);
-  CHKERRQ(ierr);
 
   // ------------------------------------------------------
   //               SET UP POISSON_QUAD2D
@@ -45,13 +39,6 @@ PetscErrorCode Hdiv_POISSON_MASS2D(ProblemData *problem_data, void *ctx) {
   problem_data->residual_loc    = SetupMass2D_loc;
   problem_data->setup_error     = SetupError2D;
   problem_data->setup_error_loc = SetupError2D_loc;
-
-  // ------------------------------------------------------
-  //              Command line Options
-  // ------------------------------------------------------
-  PetscOptionsBegin(comm, NULL, "Options for Hdiv-mass problem", NULL);
-
-  PetscOptionsEnd();
 
   PetscFunctionReturn(0);
 }
