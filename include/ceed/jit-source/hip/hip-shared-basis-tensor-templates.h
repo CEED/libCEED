@@ -115,7 +115,7 @@ inline __device__ void GradTranspose1d(SharedData_Hip &data, const CeedScalar *_
 //------------------------------------------------------------------------------
 template <int P_1D, int Q_1D>
 inline __device__ void Weight1d(SharedData_Hip &data, const CeedScalar *__restrict__ q_weight_1d, CeedScalar *w) {
-  *w = (data.t_id_x < Q_1D) ? q_weight_1d[data.t_id_x] : 0.0;
+  *w = (data.t_id_x < Q_1D) ? q_weight_1d[data.t_id_x] : (CeedScalar)0.0;
 }
 
 //------------------------------------------------------------------------------
@@ -307,7 +307,7 @@ inline __device__ void GradTransposeTensorCollocatedNodes2d(SharedData_Hip &data
 //------------------------------------------------------------------------------
 template <int P_1D, int Q_1D>
 inline __device__ void WeightTensor2d(SharedData_Hip &data, const CeedScalar *__restrict__ q_weight_1d, CeedScalar *w) {
-  *w = (data.t_id_x < Q_1D && data.t_id_y < Q_1D) ? q_weight_1d[data.t_id_x] * q_weight_1d[data.t_id_y] : 0.0;
+  *w = (data.t_id_x < Q_1D && data.t_id_y < Q_1D) ? q_weight_1d[data.t_id_x] * q_weight_1d[data.t_id_y] : (CeedScalar)0.0;
 }
 
 //------------------------------------------------------------------------------
@@ -645,8 +645,8 @@ inline __device__ void GradTransposeTensorCollocatedNodes3d(SharedData_Hip &data
 template <int P_1D, int Q_1D>
 inline __device__ void WeightTensor3d(SharedData_Hip &data, const CeedScalar *__restrict__ q_weight_1d, CeedScalar *w) {
   const bool       quad = (data.t_id_x < Q_1D && data.t_id_y < Q_1D);
-  const CeedScalar pw   = quad ? q_weight_1d[data.t_id_x] * q_weight_1d[data.t_id_y] : 0.0;
+  const CeedScalar pw   = quad ? q_weight_1d[data.t_id_x] * q_weight_1d[data.t_id_y] : (CeedScalar)0.0;
   for (CeedInt q = 0; q < Q_1D; q++) {
-    w[q] = quad ? pw * q_weight_1d[q] : 0.0;
+    w[q] = quad ? pw * q_weight_1d[q] : (CeedScalar)0.0;
   }
 }
