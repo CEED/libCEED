@@ -199,6 +199,53 @@ static int CeedVectorSyncArray_Kokkos(CeedVector vec, CeedMemType mem_type){
     }
     return CEED_ERROR_SUCCESS;
 }
+
+//------------------------------------------------------------------------------
+// Has Borrowed Array of Type
+//------------------------------------------------------------------------------
+static int CeedVectorHasBorrowedArrayOfType_Kokkos(CeedVector vec, CeedMemType mem_type, bool *has_borrowed_array_of_type){
+    CeedVector_Kokkos *impl;
+    CeedCallBackend(CeedVectorGetData(vec, &impl));
+    switch(mem_type){
+        case CEED_MEM_HOST:{
+            *has_borrowed_array_of_type = (impl->h_array_borrowed != NULL);
+            break;
+        }
+        case CEED_MEM_DEVICE:{
+            *has_borrowed_array_of_type = (impl->d_array_borrowed != NULL);
+            break;
+        }
+    }
+    return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
+// Take Array
+//------------------------------------------------------------------------------
+static int CeedVectorTakeArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedScalar **array){
+    CeedVector_Kokkos *impl;
+    CeedSize           length;
+    CeedCallBackend(CeedVectorGetData(vec, &impl));
+    CeedCallBackend(CeedVectorGetLength(vec, &length));
+
+    switch(mem_type){
+        case CEED_MEM_HOST:{
+            impl->dv->sync_host();
+            *array = impl->h_array_borrowed;
+            break;
+        }
+        case CEED_MEM_DEVICE:{
+            impl->dv->sync_device();
+            *array = impl->d_array_borrowed;
+            break;
+        }
+    }
+    
+    CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl,length));
+    impl->valid = false;
+    return CEED_ERROR_SUCCESS;
+}
+
 //------------------------------------------------------------------------------
 // Vector Create
 //------------------------------------------------------------------------------
@@ -214,6 +261,9 @@ int CeedVectorCreate_Kokkos(CeedSize n, CeedVector vec) {
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "GetArray", CeedVectorGetArray_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "GetArrayWrite", CeedVectorGetArrayWrite_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "SyncArray", CeedVectorSyncArray_Kokkos));
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "HasBorrowedArrayOfType", CeedVectorHasBorrowedArrayOfType_Kokkos));
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "TakeArray", CeedVectorTakeArray_Kokkos));
+
 
   CeedCallBackend(CeedDestroy(&ceed));
   CeedCallBackend(CeedCalloc(1, &impl));
