@@ -73,7 +73,13 @@ static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedC
         }
         if (copy_mode == CEED_OWN_POINTER) CeedCallBackend(CeedFree(&array));  // extra step for CEED_OWN_POINTER
 
-      } else {                                                       // CEED_USE_POINTER
+      } else {  // CEED_USE_POINTER
+        if (!array) {
+          // nothing to borrow: keep our own memory, but there is no valid data (same as cuda-ref)
+          impl->dv->clear_sync_state();
+          impl->valid = false;
+          return CEED_ERROR_SUCCESS;
+        }
         CeedDualView_Kokkos::t_dev     d = impl->dv->view_device();  // keep our device memory (a handle, nothing is copied)
         CeedDualView_Kokkos::t_host_um h(array, (size_t)length);     // the user's array becomes the host side, never freed by Kokkos
 
@@ -95,10 +101,17 @@ static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedC
 #ifdef KOKKOS_ENABLE_CUDA
           CeedCheck(cudaFree(array) == cudaSuccess, CeedVectorReturnCeed(vec), CEED_ERROR_BACKEND, "cudaFree failed");
 #else
+          // TODO: hipFree when HIP is added
           CeedCallBackend(CeedFree(&array));  // host-only build: "device" memory is host memory
 #endif
         }
-      } else {                                                    // CEED_USE_POINTER
+      } else {  // CEED_USE_POINTER
+        if (!array) {
+          // nothing to borrow: keep our own memory, but there is no valid data (same as cuda-ref)
+          impl->dv->clear_sync_state();
+          impl->valid = false;
+          return CEED_ERROR_SUCCESS;
+        }
         CeedDualView_Kokkos::t_host   h = impl->dv->view_host();  // keep our host memory
         CeedDualView_Kokkos::t_dev_um d(array, (size_t)length);   // the user's array becomes the device side
 
@@ -148,8 +161,8 @@ static int CeedVectorGetArrayRead_Kokkos(CeedVector vec, CeedMemType mem_type, c
 // Get Array- Read and write
 //------------------------------------------------------------------------------
 static int CeedVectorGetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedScalar **array) {
-  CeedCallBackend(CeedVectorGetArrayCore_Kokkos(vec, mem_type, array));
   CeedVector_Kokkos *impl;
+  CeedCallBackend(CeedVectorGetArrayCore_Kokkos(vec, mem_type, array));
   CeedCallBackend(CeedVectorGetData(vec, &impl));
 
   switch (mem_type) {
