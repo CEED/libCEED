@@ -10,7 +10,7 @@
 //------------------------------------------------------------------------------
 // Has Valid Array
 //------------------------------------------------------------------------------
-static int CeedVectorHasValidArray_Kokkos(CeedVector vec, bool *has_valid_array){
+static int CeedVectorHasValidArray_Kokkos(CeedVector vec, bool *has_valid_array) {
   CeedVector_Kokkos *impl;
 
   CeedCallBackend(CeedVectorGetData(vec, &impl));
@@ -58,24 +58,24 @@ static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedC
   CeedCallBackend(CeedVectorGetData(vec, &impl));
   CeedCallBackend(CeedVectorGetLength(vec, &length));
 
-  // Temporary: OWN_POINTER (step 3c) comes later
-  CeedCheck(copy_mode != CEED_OWN_POINTER, CeedVectorReturnCeed(vec), CEED_ERROR_UNSUPPORTED, "CEED_OWN_POINTER is not supported yet");
-
   // never keep using a user's old array
   CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length));
 
   switch (mem_type) {
     case CEED_MEM_HOST: {
-      if (copy_mode == CEED_COPY_VALUES) {
+      if (copy_mode == CEED_COPY_VALUES ||
+          copy_mode == CEED_OWN_POINTER) {  // copy into DualView for the 2 modes, but one extra step for CEED_OWN_POINTER
         // new data replaces everything, therefore neither side (host or device) is newer anymore
         impl->dv->clear_sync_state();
         if (array) {
           CeedDualView_Kokkos::t_host_um user_view(array, (size_t)length);  // wrapping the given array into unmanaged host view
           Kokkos::deep_copy(impl->dv->view_host(), user_view);              // copying user_view into host part of the impl DualView
         }
-      } else {  // CEED_USE_POINTER
+        if (copy_mode == CEED_OWN_POINTER) CeedCallBackend(CeedFree(&array));  // extra step for CEED_OWN_POINTER
+
+      } else {                                                       // CEED_USE_POINTER
         CeedDualView_Kokkos::t_dev     d = impl->dv->view_device();  // keep our device memory (a handle, nothing is copied)
-        CeedDualView_Kokkos::t_host_um h(array, (size_t)length);      // the user's array becomes the host side, never freed by Kokkos
+        CeedDualView_Kokkos::t_host_um h(array, (size_t)length);     // the user's array becomes the host side, never freed by Kokkos
 
         delete impl->dv;
         impl->dv               = new CeedDualView_Kokkos(d, h);  // fresh flags, both 0
@@ -85,15 +85,22 @@ static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedC
       break;
     }
     case CEED_MEM_DEVICE: {
-      if (copy_mode == CEED_COPY_VALUES) {
+      if (copy_mode == CEED_COPY_VALUES || copy_mode == CEED_OWN_POINTER) {
         impl->dv->clear_sync_state();
         if (array) {
           CeedDualView_Kokkos::t_dev_um user_view(array, (size_t)length);  // wrapping the given array into unmanaged device view
           Kokkos::deep_copy(impl->dv->view_device(), user_view);           // copying user_view into device part of the impl DualView
         }
-      } else {  // CEED_USE_POINTER
+        if (copy_mode == CEED_OWN_POINTER) {  // extra step for CEED_OWN_POINTER
+#ifdef KOKKOS_ENABLE_CUDA
+          CeedCheck(cudaFree(array) == cudaSuccess, CeedVectorReturnCeed(vec), CEED_ERROR_BACKEND, "cudaFree failed");
+#else
+          CeedCallBackend(CeedFree(&array));  // host-only build: "device" memory is host memory
+#endif
+        }
+      } else {                                                    // CEED_USE_POINTER
         CeedDualView_Kokkos::t_host   h = impl->dv->view_host();  // keep our host memory
-        CeedDualView_Kokkos::t_dev_um d(array, (size_t)length);    // the user's array becomes the device side
+        CeedDualView_Kokkos::t_dev_um d(array, (size_t)length);   // the user's array becomes the device side
 
         delete impl->dv;
         impl->dv               = new CeedDualView_Kokkos(d, h);
@@ -111,146 +118,146 @@ static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedC
 // Shared helper: sync the requested vector to the latest data(if not already) and hand out its pointer to the data
 //------------------------------------------------------------------------------
 static int CeedVectorGetArrayCore_Kokkos(CeedVector vec, CeedMemType mem_type, CeedScalar **array) {
-    CeedVector_Kokkos *impl;
-    CeedCallBackend(CeedVectorGetData(vec, &impl));
-    
-    switch(mem_type){
-        case CEED_MEM_HOST: {
-            impl->dv->sync_host();
-            *array = impl->dv->view_host().data();
-            break;
-        }
-        case CEED_MEM_DEVICE:{
-            impl->dv->sync_device();
-            *array = impl->dv->view_device().data();
-            break;
-        }
+  CeedVector_Kokkos *impl;
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+
+  switch (mem_type) {
+    case CEED_MEM_HOST: {
+      impl->dv->sync_host();
+      *array = impl->dv->view_host().data();
+      break;
     }
-    return CEED_ERROR_SUCCESS;
+    case CEED_MEM_DEVICE: {
+      impl->dv->sync_device();
+      *array = impl->dv->view_device().data();
+      break;
+    }
+  }
+  return CEED_ERROR_SUCCESS;
 }
 
 //------------------------------------------------------------------------------
 // Get Array- Read only
 //------------------------------------------------------------------------------
-static int CeedVectorGetArrayRead_Kokkos(CeedVector vec, CeedMemType mem_type, const CeedScalar **array){
-    CeedCallBackend(CeedVectorGetArrayCore_Kokkos(vec, mem_type, (CeedScalar **)array));
-    return CEED_ERROR_SUCCESS;
+static int CeedVectorGetArrayRead_Kokkos(CeedVector vec, CeedMemType mem_type, const CeedScalar **array) {
+  CeedCallBackend(CeedVectorGetArrayCore_Kokkos(vec, mem_type, (CeedScalar **)array));
+  return CEED_ERROR_SUCCESS;
 }
 
 //------------------------------------------------------------------------------
 // Get Array- Read and write
 //------------------------------------------------------------------------------
-static int CeedVectorGetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedScalar **array){
-    CeedCallBackend(CeedVectorGetArrayCore_Kokkos(vec,mem_type,array));
-    CeedVector_Kokkos *impl;
-    CeedCallBackend(CeedVectorGetData(vec, &impl));
+static int CeedVectorGetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedScalar **array) {
+  CeedCallBackend(CeedVectorGetArrayCore_Kokkos(vec, mem_type, array));
+  CeedVector_Kokkos *impl;
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
 
-    switch(mem_type){
-        case CEED_MEM_HOST:{
-            impl->dv->modify_host();
-            break;
-        }
-        case CEED_MEM_DEVICE:{
-            impl->dv->modify_device();
-            break;
-        }
+  switch (mem_type) {
+    case CEED_MEM_HOST: {
+      impl->dv->modify_host();
+      break;
     }
-    return CEED_ERROR_SUCCESS;
+    case CEED_MEM_DEVICE: {
+      impl->dv->modify_device();
+      break;
+    }
+  }
+  return CEED_ERROR_SUCCESS;
 }
 
 //------------------------------------------------------------------------------
 // Get Array- overwrite regardless of previous state
 //------------------------------------------------------------------------------
-static int CeedVectorGetArrayWrite_Kokkos(CeedVector vec, CeedMemType mem_type, CeedScalar **array){
-    CeedVector_Kokkos *impl;
-    CeedCallBackend(CeedVectorGetData(vec, &impl));
-    impl->dv->clear_sync_state();
-    switch(mem_type){
-        case CEED_MEM_HOST:{
-            impl->dv->modify_host();
-            *array = impl->dv->view_host().data();
-            break;
-        }
-        case CEED_MEM_DEVICE:{
-            impl->dv->modify_device();
-            *array = impl->dv->view_device().data();
-            break;
-        }
+static int CeedVectorGetArrayWrite_Kokkos(CeedVector vec, CeedMemType mem_type, CeedScalar **array) {
+  CeedVector_Kokkos *impl;
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+  impl->dv->clear_sync_state();
+  switch (mem_type) {
+    case CEED_MEM_HOST: {
+      impl->dv->modify_host();
+      *array = impl->dv->view_host().data();
+      break;
     }
-    impl->valid = true;
-    return CEED_ERROR_SUCCESS;
+    case CEED_MEM_DEVICE: {
+      impl->dv->modify_device();
+      *array = impl->dv->view_device().data();
+      break;
+    }
+  }
+  impl->valid = true;
+  return CEED_ERROR_SUCCESS;
 }
 
 //------------------------------------------------------------------------------
 // Sync Array
 //------------------------------------------------------------------------------
-static int CeedVectorSyncArray_Kokkos(CeedVector vec, CeedMemType mem_type){
-    CeedVector_Kokkos *impl;
-    CeedCallBackend(CeedVectorGetData(vec, &impl));
-    switch(mem_type){
-        case CEED_MEM_HOST:{
-            impl->dv->sync_host();
-            break;
-        }
-        case CEED_MEM_DEVICE:{
-            impl->dv->sync_device();
-            break;
-        }
+static int CeedVectorSyncArray_Kokkos(CeedVector vec, CeedMemType mem_type) {
+  CeedVector_Kokkos *impl;
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+  switch (mem_type) {
+    case CEED_MEM_HOST: {
+      impl->dv->sync_host();
+      break;
     }
-    return CEED_ERROR_SUCCESS;
+    case CEED_MEM_DEVICE: {
+      impl->dv->sync_device();
+      break;
+    }
+  }
+  return CEED_ERROR_SUCCESS;
 }
 
 //------------------------------------------------------------------------------
 // Has Borrowed Array of Type
 //------------------------------------------------------------------------------
-static int CeedVectorHasBorrowedArrayOfType_Kokkos(CeedVector vec, CeedMemType mem_type, bool *has_borrowed_array_of_type){
-    CeedVector_Kokkos *impl;
-    CeedCallBackend(CeedVectorGetData(vec, &impl));
-    switch(mem_type){
-        case CEED_MEM_HOST:{
-            *has_borrowed_array_of_type = (impl->h_array_borrowed != NULL);
-            break;
-        }
-        case CEED_MEM_DEVICE:{
-            *has_borrowed_array_of_type = (impl->d_array_borrowed != NULL);
-            break;
-        }
+static int CeedVectorHasBorrowedArrayOfType_Kokkos(CeedVector vec, CeedMemType mem_type, bool *has_borrowed_array_of_type) {
+  CeedVector_Kokkos *impl;
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+  switch (mem_type) {
+    case CEED_MEM_HOST: {
+      *has_borrowed_array_of_type = (impl->h_array_borrowed != NULL);
+      break;
     }
-    return CEED_ERROR_SUCCESS;
+    case CEED_MEM_DEVICE: {
+      *has_borrowed_array_of_type = (impl->d_array_borrowed != NULL);
+      break;
+    }
+  }
+  return CEED_ERROR_SUCCESS;
 }
 
 //------------------------------------------------------------------------------
 // Take Array
 //------------------------------------------------------------------------------
-static int CeedVectorTakeArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedScalar **array){
-    CeedVector_Kokkos *impl;
-    CeedSize           length;
-    CeedCallBackend(CeedVectorGetData(vec, &impl));
-    CeedCallBackend(CeedVectorGetLength(vec, &length));
+static int CeedVectorTakeArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedScalar **array) {
+  CeedVector_Kokkos *impl;
+  CeedSize           length;
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+  CeedCallBackend(CeedVectorGetLength(vec, &length));
 
-    switch(mem_type){
-        case CEED_MEM_HOST:{
-            impl->dv->sync_host();
-            *array = impl->h_array_borrowed;
-            break;
-        }
-        case CEED_MEM_DEVICE:{
-            impl->dv->sync_device();
-            *array = impl->d_array_borrowed;
-            break;
-        }
+  switch (mem_type) {
+    case CEED_MEM_HOST: {
+      impl->dv->sync_host();
+      *array = impl->h_array_borrowed;
+      break;
     }
-    
-    CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl,length));
-    impl->valid = false;
-    return CEED_ERROR_SUCCESS;
+    case CEED_MEM_DEVICE: {
+      impl->dv->sync_device();
+      *array = impl->d_array_borrowed;
+      break;
+    }
+  }
+
+  CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length));
+  impl->valid = false;
+  return CEED_ERROR_SUCCESS;
 }
 
 //------------------------------------------------------------------------------
 // Vector Create
 //------------------------------------------------------------------------------
 int CeedVectorCreate_Kokkos(CeedSize n, CeedVector vec) {
-  Ceed            ceed;
+  Ceed               ceed;
   CeedVector_Kokkos *impl;
 
   CeedCallBackend(CeedVectorGetCeed(vec, &ceed));
@@ -264,10 +271,9 @@ int CeedVectorCreate_Kokkos(CeedSize n, CeedVector vec) {
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "HasBorrowedArrayOfType", CeedVectorHasBorrowedArrayOfType_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "TakeArray", CeedVectorTakeArray_Kokkos));
 
-
   CeedCallBackend(CeedDestroy(&ceed));
   CeedCallBackend(CeedCalloc(1, &impl));
-  impl->dv = new CeedDualView_Kokkos("CeedVector_Kokkos", n); // valid = false from previous step (Calloc)
+  impl->dv = new CeedDualView_Kokkos("CeedVector_Kokkos", n);  // valid = false from previous step (Calloc)
   CeedCallBackend(CeedVectorSetData(vec, impl));
   return CEED_ERROR_SUCCESS;
 }
