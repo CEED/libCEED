@@ -31,41 +31,79 @@ static int CeedVectorDestroy_Kokkos(CeedVector vec) {
 }
 
 //------------------------------------------------------------------------------
+// Drop borrowed arrays: replace any side that is a user's array (from an earlier USE_POINTER) with our own memory,
+// so we never read or write an array the user may have already freed. Old data is lost, which is fine because
+// SetArray replaces all data anyway.
+//------------------------------------------------------------------------------
+static int CeedVectorDropBorrowed_Kokkos(CeedVector_Kokkos *impl, CeedSize length) {
+  if (!impl->h_array_borrowed && !impl->d_array_borrowed) return CEED_ERROR_SUCCESS;
+
+  CeedDualView_Kokkos::t_dev  d = impl->d_array_borrowed ? CeedDualView_Kokkos::t_dev("CeedVector_Kokkos", (size_t)length) : impl->dv->view_device();
+  CeedDualView_Kokkos::t_host h = impl->h_array_borrowed ? CeedDualView_Kokkos::t_host("CeedVector_Kokkos", (size_t)length) : impl->dv->view_host();
+
+  delete impl->dv;
+  impl->dv               = new CeedDualView_Kokkos(d, h);  // fresh flags, both 0
+  impl->h_array_borrowed = NULL;
+  impl->d_array_borrowed = NULL;
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
 // Vector Set Array (here is some data, and put it in the vector)
 //------------------------------------------------------------------------------
 static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedCopyMode copy_mode, CeedScalar *array) {
   CeedVector_Kokkos *impl;
-  CeedSize length;
+  CeedSize           length;
 
   CeedCallBackend(CeedVectorGetData(vec, &impl));
   CeedCallBackend(CeedVectorGetLength(vec, &length));
 
-  // Temporary: USE_POINTER (step 3b) and OWN_POINTER (step 3c) come later
-  CeedCheck(copy_mode == CEED_COPY_VALUES, CeedVectorReturnCeed(vec), CEED_ERROR_UNSUPPORTED,
-            "Only CEED_COPY_VALUES is supported so far");
-  
-  // new data replaces everything, therefore neither side (host or device) is newer anymore
-  impl->dv->clear_sync_state();
+  // Temporary: OWN_POINTER (step 3c) comes later
+  CeedCheck(copy_mode != CEED_OWN_POINTER, CeedVectorReturnCeed(vec), CEED_ERROR_UNSUPPORTED, "CEED_OWN_POINTER is not supported yet");
+
+  // never keep using a user's old array
+  CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length));
 
   switch (mem_type) {
     case CEED_MEM_HOST: {
-      if (array) {
-        CeedDualView_Kokkos::t_host_um user_view(array, (size_t)length); // wrapping the given array into unmanaged host view
-        Kokkos::deep_copy(impl->dv->view_host(), user_view); // copying user_view into host part of the impl DualView
+      if (copy_mode == CEED_COPY_VALUES) {
+        // new data replaces everything, therefore neither side (host or device) is newer anymore
+        impl->dv->clear_sync_state();
+        if (array) {
+          CeedDualView_Kokkos::t_host_um user_view(array, (size_t)length);  // wrapping the given array into unmanaged host view
+          Kokkos::deep_copy(impl->dv->view_host(), user_view);              // copying user_view into host part of the impl DualView
+        }
+      } else {  // CEED_USE_POINTER
+        CeedDualView_Kokkos::t_dev     d = impl->dv->view_device();  // keep our device memory (a handle, nothing is copied)
+        CeedDualView_Kokkos::t_host_um h(array, (size_t)length);      // the user's array becomes the host side, never freed by Kokkos
+
+        delete impl->dv;
+        impl->dv               = new CeedDualView_Kokkos(d, h);  // fresh flags, both 0
+        impl->h_array_borrowed = array;
       }
-      impl->dv->modify_host();
+      impl->dv->modify_host();  // host now has the newest data
       break;
     }
     case CEED_MEM_DEVICE: {
-      if (array) {
-        CeedDualView_Kokkos::t_dev_um user_view(array, (size_t)length); // wrapping the given array into unmanaged device view
-        Kokkos::deep_copy(impl->dv->view_device(), user_view); // copying user_view into device part of the impl DualView
+      if (copy_mode == CEED_COPY_VALUES) {
+        impl->dv->clear_sync_state();
+        if (array) {
+          CeedDualView_Kokkos::t_dev_um user_view(array, (size_t)length);  // wrapping the given array into unmanaged device view
+          Kokkos::deep_copy(impl->dv->view_device(), user_view);           // copying user_view into device part of the impl DualView
+        }
+      } else {  // CEED_USE_POINTER
+        CeedDualView_Kokkos::t_host   h = impl->dv->view_host();  // keep our host memory
+        CeedDualView_Kokkos::t_dev_um d(array, (size_t)length);    // the user's array becomes the device side
+
+        delete impl->dv;
+        impl->dv               = new CeedDualView_Kokkos(d, h);
+        impl->d_array_borrowed = array;
       }
-      impl->dv->modify_device();
+      impl->dv->modify_device();  // device now has the newest data
       break;
     }
   }
-  impl->valid = true; // was false by default
+  impl->valid = true;  // was false by default
   return CEED_ERROR_SUCCESS;
 }
 

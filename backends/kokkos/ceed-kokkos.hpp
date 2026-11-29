@@ -17,6 +17,8 @@ using CeedDualView_Kokkos = Kokkos::DualView<CeedScalar *>; // default view = de
 typedef struct {
   CeedDualView_Kokkos *dv; // pointer to the DualView
   bool valid; // has the data been set yet ?
+  CeedScalar *h_array_borrowed; // user's host memory (USE_POINTER), never freed by us
+  CeedScalar *d_array_borrowed; // user's device memory (USE_POINTER), never freed by us
 } CeedVector_Kokkos;
 
 typedef struct{
