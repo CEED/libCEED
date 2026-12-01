@@ -181,7 +181,7 @@ inline __device__ void InterpTransposeAtPoints2d(SharedData_Cuda &data, const Ce
     __syncthreads();
     // Contract y direction
     ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], chebyshev_x);
-    const CeedScalar r_u = p < NUM_POINTS ? r_U[comp] : 0.0;
+    const CeedScalar r_u = p < NUM_POINTS ? r_U[comp] : (CeedScalar)0.0;
 
     for (CeedInt i = 0; i < Q_1D; i++) {
       buffer[i] = chebyshev_x[i] * r_u;
@@ -265,7 +265,7 @@ inline __device__ void GradTransposeAtPoints2d(SharedData_Cuda &data, const Ceed
       } else {
         ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], chebyshev_x);
       }
-      const CeedScalar r_u = p < NUM_POINTS ? r_U[comp + dim * NUM_COMP] : 0.0;
+      const CeedScalar r_u = p < NUM_POINTS ? r_U[comp + dim * NUM_COMP] : (CeedScalar)0.0;
 
       for (CeedInt i = 0; i < Q_1D; i++) {
         buffer[i] = chebyshev_x[i] * r_u;
@@ -354,7 +354,7 @@ inline __device__ void InterpTransposeAtPoints3d(SharedData_Cuda &data, const Ce
       __syncthreads();
       // Contract y and z direction
       ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], chebyshev_x);
-      const CeedScalar r_u = p < NUM_POINTS ? r_U[comp] : 0.0;
+      const CeedScalar r_u = p < NUM_POINTS ? r_U[comp] : (CeedScalar)0.0;
 
       for (CeedInt i = 0; i < Q_1D; i++) {
         buffer[i] = chebyshev_x[i] * r_u * z;
@@ -461,7 +461,7 @@ inline __device__ void GradTransposeAtPoints3d(SharedData_Cuda &data, const Ceed
           ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], chebyshev_x);
         }
         const CeedScalar zz  = dim == 2 ? dz : z;
-        const CeedScalar r_u = (p < NUM_POINTS) ? r_U[comp + dim * NUM_COMP] : 0.0;
+        const CeedScalar r_u = (p < NUM_POINTS) ? r_U[comp + dim * NUM_COMP] : (CeedScalar)0.0;
 
         for (CeedInt i = 0; i < Q_1D; i++) {
           buffer[i] = chebyshev_x[i] * r_u * zz;
