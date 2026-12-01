@@ -29,6 +29,7 @@ int main(int argc, char **argv) {
   {
     // Sync memtype to device for GPU backends
     CeedMemType type = CEED_MEM_HOST;
+
     CeedGetPreferredMemType(ceed, &type);
     CeedVectorSyncArray(y, type);
   }
