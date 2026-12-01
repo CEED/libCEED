@@ -596,14 +596,6 @@ CEED_EXTERN void fCeedBasisGetGrad1D(int *basis, CeedScalar *grad_1d, int64_t *o
   *offset = grad_1d_c - grad_1d;
 }
 
-#define fCeedBasisGetCollocatedGrad1D FORTRAN_NAME(ceedbasisgetcollocatedgrad1d, CEEDBASISGETCOLLOCATEDGRAD1D)
-CEED_EXTERN void fCeedBasisGetCollocatedGrad1D(int *basis, CeedScalar *collocated_grad_1d, int64_t *offset, int *err) {
-  const CeedScalar *colloc_grad_1d_c;
-
-  CeedCallFortran(CeedBasisGetCollocatedGrad1D(CeedBasis_dict[*basis], &colloc_grad_1d_c));
-  *offset = colloc_grad_1d_c - collocated_grad_1d;
-}
-
 #define fCeedBasisGetQRef FORTRAN_NAME(ceedbasisgetqref, CEEDBASISGETQREF)
 CEED_EXTERN void fCeedBasisGetQRef(int *basis, CeedScalar *q_ref, int64_t *offset, int *err) {
   const CeedScalar *q_ref_c;

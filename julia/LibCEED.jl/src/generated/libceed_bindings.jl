@@ -1227,10 +1227,6 @@ end
     CEED_FE_SPACE_HCURL = 3
 end
 
-function CeedBasisGetCollocatedGrad(basis, colo_grad_1d)
-    ccall((:CeedBasisGetCollocatedGrad, libceed), Cint, (CeedBasis, Ptr{CeedScalar}), basis, colo_grad_1d)
-end
-
 function CeedBasisIsTensor(basis, is_tensor)
     ccall((:CeedBasisIsTensor, libceed), Cint, (CeedBasis, Ptr{Bool}), basis, is_tensor)
 end
