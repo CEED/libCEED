@@ -8,6 +8,26 @@
 #include "ceed-kokkos.hpp"
 
 //------------------------------------------------------------------------------
+// Get the execution instance kernels run on: on CUDA, the instance on the null stream (same stream as cuda-ref),
+// otherwise the default instance
+//------------------------------------------------------------------------------
+static int CeedVectorGetExec_Kokkos(CeedVector vec, Kokkos::DefaultExecutionSpace *exec) {
+#ifdef KOKKOS_ENABLE_CUDA
+  Ceed         ceed;
+  Ceed_Kokkos *data;
+
+  CeedCallBackend(CeedVectorGetCeed(vec, &ceed));
+  CeedCallBackend(CeedGetData(ceed, &data));
+  *exec = *data->exec;
+  CeedCallBackend(CeedDestroy(&ceed));
+#else
+  (void)vec;
+  *exec = Kokkos::DefaultExecutionSpace();
+#endif
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
 // Has Valid Array
 //------------------------------------------------------------------------------
 static int CeedVectorHasValidArray_Kokkos(CeedVector vec, bool *has_valid_array) {
@@ -266,6 +286,92 @@ static int CeedVectorTakeArray_Kokkos(CeedVector vec, CeedMemType mem_type, Ceed
   return CEED_ERROR_SUCCESS;
 }
 
+// Kokkos Kernels
+//------------------------------------------------------------------------------
+// Set Value: x[i] = val
+//------------------------------------------------------------------------------
+static int CeedVectorSetValue_Kokkos(CeedVector vec, CeedScalar val){
+  CeedVector_Kokkos *impl;
+  CeedSize           length;
+  Kokkos::DefaultExecutionSpace exec;
+
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+  CeedCallBackend(CeedVectorGetLength(vec, &length));
+  CeedCallBackend(CeedVectorGetExec_Kokkos(vec, &exec));
+
+  impl->dv->clear_sync_state(); // since we are about to overwrite every entry, regardless of the old data
+  auto d = impl->dv->view_device();
+  Kokkos::parallel_for("CeedVectorSetValue_Kokkos",CeedRangePolicy_Kokkos(exec, 0, length),
+                        KOKKOS_LAMBDA(const CeedSize i) {d(i) = val;});
+  impl->dv->modify_device();
+  impl->valid = true;
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
+// Scale: x[i] = alpha * x[i]
+//------------------------------------------------------------------------------
+static int CeedVectorScale_Kokkos(CeedVector vec, CeedScalar alpha) {
+  CeedVector_Kokkos            *impl;
+  CeedSize                      length;
+  Kokkos::DefaultExecutionSpace exec;
+
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+  CeedCallBackend(CeedVectorGetLength(vec, &length));
+  CeedCallBackend(CeedVectorGetExec_Kokkos(vec, &exec));
+
+  impl->dv->sync_device();  // we read the old values, so the device side must be current
+  auto d = impl->dv->view_device();
+  Kokkos::parallel_for(
+      "CeedVectorScale_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) { d(i) *= alpha; });
+  impl->dv->modify_device();
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
+// Reciprocal: x[i] = 1 / x[i], skipping entries that are (nearly) zero
+//------------------------------------------------------------------------------
+static int CeedVectorReciprocal_Kokkos(CeedVector vec) {
+  CeedVector_Kokkos            *impl;
+  CeedSize                      length;
+  Kokkos::DefaultExecutionSpace exec;
+
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+  CeedCallBackend(CeedVectorGetLength(vec, &length));
+  CeedCallBackend(CeedVectorGetExec_Kokkos(vec, &exec));
+
+  impl->dv->sync_device();  // we read the old values, so the device side must be current
+  auto d = impl->dv->view_device();
+  Kokkos::parallel_for(
+      "CeedVectorReciprocal_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) {
+        if (Kokkos::fabs(d(i)) > CEED_EPSILON) d(i) = 1. / d(i);
+      });
+  impl->dv->modify_device();
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
+// Filter: x[i] = 0 if |x[i]| <= threshold
+//------------------------------------------------------------------------------
+static int CeedVectorFilter_Kokkos(CeedVector vec, CeedScalar threshold) {
+  CeedVector_Kokkos            *impl;
+  CeedSize                      length;
+  Kokkos::DefaultExecutionSpace exec;
+
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+  CeedCallBackend(CeedVectorGetLength(vec, &length));
+  CeedCallBackend(CeedVectorGetExec_Kokkos(vec, &exec));
+
+  impl->dv->sync_device();  // we read the old values, so the device side must be current
+  auto d = impl->dv->view_device();
+  Kokkos::parallel_for(
+      "CeedVectorFilter_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) {
+        if (Kokkos::fabs(d(i)) <= threshold) d(i) = 0.0;
+      });
+  impl->dv->modify_device();
+  return CEED_ERROR_SUCCESS;
+}
+
 //------------------------------------------------------------------------------
 // Vector Create
 //------------------------------------------------------------------------------
@@ -283,6 +389,11 @@ int CeedVectorCreate_Kokkos(CeedSize n, CeedVector vec) {
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "SyncArray", CeedVectorSyncArray_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "HasBorrowedArrayOfType", CeedVectorHasBorrowedArrayOfType_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "TakeArray", CeedVectorTakeArray_Kokkos));
+
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "SetValue", CeedVectorSetValue_Kokkos));
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "Scale", CeedVectorScale_Kokkos));
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "Reciprocal", CeedVectorReciprocal_Kokkos));
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "Filter", CeedVectorFilter_Kokkos));
 
   CeedCallBackend(CeedDestroy(&ceed));
   CeedCallBackend(CeedCalloc(1, &impl));
