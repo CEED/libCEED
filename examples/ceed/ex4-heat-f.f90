@@ -261,6 +261,7 @@ program main
     sol_degree  = 4
     num_qpts    = sol_degree + 2
     prob_size   = -1
+    num_steps   = -1
     help      = 0
     test      = 0
     benchmark = 0
@@ -302,6 +303,11 @@ program main
         case ('-b')
           call get_command_argument(i + 1, arg_value)
           read(arg_value, '(I10)') benchmark
+
+        case ('-n')
+          call get_command_argument(i + 1, arg_value)
+          read(arg_value, '(I10)') num_steps
+
 ! LCOV_EXCL_STOP
 
         case ('-t')
@@ -317,6 +323,14 @@ program main
       end if
     end if
 
+    if (num_steps < 0) then
+      if (test == 1) then
+        num_steps = 10
+      else
+        num_steps = 100
+      end if
+    end if
+
 ! Print options
     if ((test /= 1) .OR. (help == 1)) then
 ! LCOV_EXCL_START
@@ -327,6 +341,7 @@ program main
     write (*, *) '  Solution degree        [-p] : ', sol_degree
     write (*, *) '  Num. 1D quadrature pts [-q] : ', num_qpts
     write (*, *) '  Approx. # unknowns     [-s] : ', prob_size
+    write (*, *) '  # of time steps        [-n] : ', num_steps
     write (*, *) '  QFunction source            : header'
     if (help == 1) then
       if (test == 0) then
@@ -506,13 +521,6 @@ program main
         write (*, *) 'u0 error : ', max_u0
 ! LCOV_EXCL_STOP
       end if
-    end if
-
-! Keep test fast using fewer steps
-    if (test == 1) then
-      num_steps = 10
-    else
-      num_steps = 100
     end if
 
 ! Smallest element size
