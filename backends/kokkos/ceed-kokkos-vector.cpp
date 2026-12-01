@@ -373,6 +373,60 @@ static int CeedVectorFilter_Kokkos(CeedVector vec, CeedScalar threshold) {
 }
 
 //------------------------------------------------------------------------------
+// AXPY
+//------------------------------------------------------------------------------
+static int CeedVectorAXPY_Kokkos(CeedVector y, CeedScalar alpha, CeedVector x) {
+  CeedVector_Kokkos            *y_impl;
+  CeedSize                      length;
+  Kokkos::DefaultExecutionSpace exec;
+
+  CeedCallBackend(CeedVectorGetData(y, &y_impl));
+  CeedCallBackend(CeedVectorGetLength(y, &length));
+  CeedCallBackend(CeedVectorGetExec_Kokkos(y, &exec));
+
+  const CeedScalar *x_array;
+  CeedCallBackend(CeedVectorGetArrayRead(x, CEED_MEM_DEVICE, &x_array)); // read x through the interface and lock read
+
+  y_impl->dv->sync_device();  // we read the old values, so the device side must be current
+  auto d_y = y_impl->dv->view_device();
+  Kokkos::parallel_for(
+      "CeedVectorAXPY_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) {
+        d_y(i) += alpha * x_array[i];
+      });
+  y_impl->dv->modify_device();
+  CeedCallBackend(CeedVectorRestoreArrayRead(x, &x_array));
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
+// AXPBY
+//------------------------------------------------------------------------------
+static int CeedVectorAXPBY_Kokkos(CeedVector y, CeedScalar alpha, CeedScalar beta, CeedVector x) {
+  CeedVector_Kokkos            *y_impl;
+  CeedSize                      length;
+  Kokkos::DefaultExecutionSpace exec;
+
+  CeedCallBackend(CeedVectorGetData(y, &y_impl));
+  CeedCallBackend(CeedVectorGetLength(y, &length));
+  CeedCallBackend(CeedVectorGetExec_Kokkos(y, &exec));
+
+  const CeedScalar *x_array;
+  CeedCallBackend(CeedVectorGetArrayRead(x, CEED_MEM_DEVICE, &x_array)); // read x through the interface and lock read
+
+  y_impl->dv->sync_device();  // we read the old values, so the device side must be current
+  auto d_y = y_impl->dv->view_device();
+  Kokkos::parallel_for(
+      "CeedVectorAXPBY_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) {
+        d_y(i) = alpha * x_array[i] + beta * d_y(i);
+      });
+  y_impl->dv->modify_device();
+  CeedCallBackend(CeedVectorRestoreArrayRead(x, &x_array));
+  return CEED_ERROR_SUCCESS;
+}
+
+
+
+//------------------------------------------------------------------------------
 // Vector Create
 //------------------------------------------------------------------------------
 int CeedVectorCreate_Kokkos(CeedSize n, CeedVector vec) {
@@ -394,6 +448,8 @@ int CeedVectorCreate_Kokkos(CeedSize n, CeedVector vec) {
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "Scale", CeedVectorScale_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "Reciprocal", CeedVectorReciprocal_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "Filter", CeedVectorFilter_Kokkos));
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "AXPY", CeedVectorAXPY_Kokkos));
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "AXPBY", CeedVectorAXPBY_Kokkos));
 
   CeedCallBackend(CeedDestroy(&ceed));
   CeedCallBackend(CeedCalloc(1, &impl));
