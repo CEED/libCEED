@@ -501,7 +501,7 @@ noether-float:
   interruptible: true
   before_script:
     # Environment
-    - export COVERAGE=1 CC=gcc-14 CXX=g++-14 FC= NVCC=nvcc GCOV=gcov-14
+    - export COVERAGE=1 CC=gcc-16 CXX=g++-16 FC= NVCC=nvcc GCOV=gcov-16
     - export CEED_JIT_ERROR_ON_FAILURE=1 CEED_CACHE_BASE_DIR=$PWD/temp
     - export NPROC_POOL=8 NPROC_CPU=$(nproc) NPROC_GPU=$(($(nproc)<8?$(nproc):8))
     - echo "-------------- nproc ---------------" && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
@@ -530,21 +530,28 @@ noether-float:
     - echo "-------------- BACKENDS_GPU --------" && echo $BACKENDS_GPU
     - make clean
     - make -j$NPROC_CPU
+    - source /projects/.venv_libceed_ci/bin/activate
+    - export GIT_BRANCH=$CI_COMMIT_REF_NAME
+    # Load the virtual environment with codecovcli
     # -- libCEED only tests
     - echo "-------------- core tests ----------"
     - echo '[{"subject":"/","metrics":[{"name":"Transfer Size (KB)","value":"19.5","desiredSize":"smaller"},{"name":"Speed Index","value":0,"desiredSize":"smaller"},{"name":"Total Score","value":92,"desiredSize":"larger"},{"name":"Requests","value":4,"desiredSize":"smaller"}]}]' > performance.json
     #    Note: PETSC_DIR is set by default in GitLab runner env, unsetting to isolate core tests
     - export PETSC_DIR= PETSC_ARCH=
     - make -k -j$((NPROC_CPU / NPROC_POOL)) BACKENDS="$BACKENDS_CPU" JUNIT_BATCH="float-cpu" junit realsearch=%
+    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage-float-cpu.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+    - export CODECOV_NAME=$CI_JOB_NAME-cpu
+    - codecov-cli --verbose upload-coverage -f coverage-float-cpu.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
+    - rm coverage-float-cpu.info
+    # GPU float
+    - make clean
+    - make -j$NPROC_CPU
     - export NPROC_POOL=4
     - make -k -j$((NPROC_GPU / NPROC_POOL)) BACKENDS="$BACKENDS_GPU" JUNIT_BATCH="float-cuda" junit realsearch=%
     # Coverage
-    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
-    # Load the virtual environment with codecovcli
-    - source /projects/.venv_libceed_ci/bin/activate
-    - export GIT_BRANCH=$CI_COMMIT_REF_NAME
-    - export CODECOV_NAME=$CI_JOB_NAME
-    - codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
+    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage-float-gpu.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+    - export CODECOV_NAME=$CI_JOB_NAME-gpu
+    - codecov-cli --verbose upload-coverage -f coverage-float-gpu.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
     # Report status
     - echo "SUCCESS" > .job_status
   after_script:
