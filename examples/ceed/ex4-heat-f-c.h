@@ -11,7 +11,7 @@
 /// dim = ctx[0]
 /// space_dim = ctx[1]
 
-/// libCEED Q-function for building quadrature data for a mass + diffusion operator
+/// libCEED QFunction for building quadrature data for a mass + diffusion operator
 CEED_QFUNCTION(build_mass_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   const long dim       = ((const long *)ctx)[0];
   const long space_dim = ((const long *)ctx)[1];
