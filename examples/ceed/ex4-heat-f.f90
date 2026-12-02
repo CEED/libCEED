@@ -568,7 +568,7 @@ program main
     call ceedvectorrestorearrayread(m_inv, m_inv_arr, offset, err)
     if (test /= 1) then
 ! LCOV_EXCL_START
-      write (*, *) 'Start of heat : ', heat_start, 'End of heat : ', heat_end
+      write (*, *) 'Starting total heat : ', heat_start, 'Final total heat : ', heat_end
 ! LCOV_EXCL_STOP
     else
       if (abs(heat_end - heat_start) > abs(heat_start) * 1e-10) then
