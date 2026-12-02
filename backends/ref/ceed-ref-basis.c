@@ -43,6 +43,8 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
   CeedTensorContract contract;
 
   CeedCallBackend(CeedBasisGetCeed(basis, &ceed));
+  CeedCheck(num_elem <= 8, ceed, CEED_ERROR_BACKEND, "CPU CeedBasisApply designed for at most 8 elements at a time");
+
   CeedCallBackend(CeedBasisGetDimension(basis, &dim));
   CeedCallBackend(CeedBasisGetNumComponents(basis, &num_comp));
   CeedCallBackend(CeedBasisGetNumQuadratureComponents(basis, eval_mode, &q_comp));
