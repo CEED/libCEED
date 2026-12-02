@@ -6,8 +6,8 @@
 // This file is part of CEED:  http://github.com/ceed
 
 #include "ceed-kokkos.hpp"
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
 
 //------------------------------------------------------------------------------
 // Backend Destroy
@@ -27,8 +27,8 @@ static int CeedDestroy_Kokkos(Ceed ceed) {
 // Backend Init
 //------------------------------------------------------------------------------
 static int CeedInit_Kokkos(const char *resource, Ceed ceed) {
-  Ceed ceed_ref;
-  char *resource_root; // to store resource name without ":device_id=..."
+  Ceed         ceed_ref;
+  char        *resource_root;  // to store resource name without ":device_id=..."
   Ceed_Kokkos *data;
 
   const char *device_spec = strstr(resource, ":device_id=");
@@ -41,18 +41,17 @@ static int CeedInit_Kokkos(const char *resource, Ceed ceed) {
   if (!Kokkos::is_initialized()) {
     Kokkos::InitializationSettings settings;
 
-    if(device_id >= 0) settings.set_device_id(device_id);
-    Kokkos::initialize(settings); // backend starting kokkos
-    atexit(Kokkos::finalize); // backend started kokkos, so it stops kokkos at program exit
+    if (device_id >= 0) settings.set_device_id(device_id);
+    Kokkos::initialize(settings);  // backend starting kokkos
+    atexit(Kokkos::finalize);      // backend started kokkos, so it stops kokkos at program exit
   }
-
 #ifdef KOKKOS_ENABLE_CUDA
-  else{
+  else {
     CeedCheck(device_id < 0 || Kokkos::Cuda().cuda_device() == device_id, ceed, CEED_ERROR_BACKEND,
-                       "Kokkos is already initialized on device %d, but resource requests device %d", Kokkos::Cuda().cuda_device(), device_id);
-      }
-#endif                       
-  
+              "Kokkos is already initialized on device %d, but resource requests device %d", Kokkos::Cuda().cuda_device(), device_id);
+  }
+#endif
+
   // Create reference Ceed that implementation will be dispatched through unless overridden
   CeedCallBackend(CeedInit("/gpu/cuda/ref", &ceed_ref));
   CeedCallBackend(CeedSetDelegate(ceed, ceed_ref));
@@ -70,11 +69,8 @@ static int CeedInit_Kokkos(const char *resource, Ceed ceed) {
   return CEED_ERROR_SUCCESS;
 }
 
-
 //------------------------------------------------------------------------------
 // Backend Register
 //------------------------------------------------------------------------------
-CEED_INTERN int CeedRegister_Kokkos(void) {
-  return CeedRegister("/gpu/cuda/kokkos", CeedInit_Kokkos, 120);
-}
+CEED_INTERN int CeedRegister_Kokkos(void) { return CeedRegister("/gpu/cuda/kokkos", CeedInit_Kokkos, 120); }
 //------------------------------------------------------------------------------

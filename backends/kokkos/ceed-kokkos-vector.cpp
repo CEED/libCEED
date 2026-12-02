@@ -290,19 +290,18 @@ static int CeedVectorTakeArray_Kokkos(CeedVector vec, CeedMemType mem_type, Ceed
 //------------------------------------------------------------------------------
 // Set Value: x[i] = val
 //------------------------------------------------------------------------------
-static int CeedVectorSetValue_Kokkos(CeedVector vec, CeedScalar val){
-  CeedVector_Kokkos *impl;
-  CeedSize           length;
+static int CeedVectorSetValue_Kokkos(CeedVector vec, CeedScalar val) {
+  CeedVector_Kokkos            *impl;
+  CeedSize                      length;
   Kokkos::DefaultExecutionSpace exec;
 
   CeedCallBackend(CeedVectorGetData(vec, &impl));
   CeedCallBackend(CeedVectorGetLength(vec, &length));
   CeedCallBackend(CeedVectorGetExec_Kokkos(vec, &exec));
 
-  impl->dv->clear_sync_state(); // since we are about to overwrite every entry, regardless of the old data
+  impl->dv->clear_sync_state();  // since we are about to overwrite every entry, regardless of the old data
   auto d = impl->dv->view_device();
-  Kokkos::parallel_for("CeedVectorSetValue_Kokkos",CeedRangePolicy_Kokkos(exec, 0, length),
-                        KOKKOS_LAMBDA(const CeedSize i) {d(i) = val;});
+  Kokkos::parallel_for("CeedVectorSetValue_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) { d(i) = val; });
   impl->dv->modify_device();
   impl->valid = true;
   return CEED_ERROR_SUCCESS;
@@ -322,8 +321,7 @@ static int CeedVectorScale_Kokkos(CeedVector vec, CeedScalar alpha) {
 
   impl->dv->sync_device();  // we read the old values, so the device side must be current
   auto d = impl->dv->view_device();
-  Kokkos::parallel_for(
-      "CeedVectorScale_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) { d(i) *= alpha; });
+  Kokkos::parallel_for("CeedVectorScale_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) { d(i) *= alpha; });
   impl->dv->modify_device();
   return CEED_ERROR_SUCCESS;
 }
@@ -385,14 +383,12 @@ static int CeedVectorAXPY_Kokkos(CeedVector y, CeedScalar alpha, CeedVector x) {
   CeedCallBackend(CeedVectorGetExec_Kokkos(y, &exec));
 
   const CeedScalar *x_array;
-  CeedCallBackend(CeedVectorGetArrayRead(x, CEED_MEM_DEVICE, &x_array)); // read x through the interface and lock read
+  CeedCallBackend(CeedVectorGetArrayRead(x, CEED_MEM_DEVICE, &x_array));  // read x through the interface and lock read
 
   y_impl->dv->sync_device();  // we read the old values, so the device side must be current
   auto d_y = y_impl->dv->view_device();
   Kokkos::parallel_for(
-      "CeedVectorAXPY_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) {
-        d_y(i) += alpha * x_array[i];
-      });
+      "CeedVectorAXPY_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) { d_y(i) += alpha * x_array[i]; });
   y_impl->dv->modify_device();
   CeedCallBackend(CeedVectorRestoreArrayRead(x, &x_array));
   return CEED_ERROR_SUCCESS;
@@ -411,14 +407,13 @@ static int CeedVectorAXPBY_Kokkos(CeedVector y, CeedScalar alpha, CeedScalar bet
   CeedCallBackend(CeedVectorGetExec_Kokkos(y, &exec));
 
   const CeedScalar *x_array;
-  CeedCallBackend(CeedVectorGetArrayRead(x, CEED_MEM_DEVICE, &x_array)); // read x through the interface and lock read
+  CeedCallBackend(CeedVectorGetArrayRead(x, CEED_MEM_DEVICE, &x_array));  // read x through the interface and lock read
 
   y_impl->dv->sync_device();  // we read the old values, so the device side must be current
   auto d_y = y_impl->dv->view_device();
   Kokkos::parallel_for(
-      "CeedVectorAXPBY_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) {
-        d_y(i) = alpha * x_array[i] + beta * d_y(i);
-      });
+      "CeedVectorAXPBY_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length),
+      KOKKOS_LAMBDA(const CeedSize i) { d_y(i) = alpha * x_array[i] + beta * d_y(i); });
   y_impl->dv->modify_device();
   CeedCallBackend(CeedVectorRestoreArrayRead(x, &x_array));
   return CEED_ERROR_SUCCESS;
@@ -438,15 +433,14 @@ static int CeedVectorPointwiseMult_Kokkos(CeedVector w, CeedVector x, CeedVector
 
   const CeedScalar *x_array;
   const CeedScalar *y_array;
-  CeedCallBackend(CeedVectorGetArrayRead(x, CEED_MEM_DEVICE, &x_array)); // read x through the interface and lock read
-  CeedCallBackend(CeedVectorGetArrayRead(y, CEED_MEM_DEVICE, &y_array)); // read y through the interface and lock read
-  
-  w_impl->dv->clear_sync_state(); // every value of w is overwritten
+  CeedCallBackend(CeedVectorGetArrayRead(x, CEED_MEM_DEVICE, &x_array));  // read x through the interface and lock read
+  CeedCallBackend(CeedVectorGetArrayRead(y, CEED_MEM_DEVICE, &y_array));  // read y through the interface and lock read
+
+  w_impl->dv->clear_sync_state();  // every value of w is overwritten
   auto d_w = w_impl->dv->view_device();
   Kokkos::parallel_for(
-      "CeedVectorPointwiseMult_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) {
-        d_w(i) = x_array[i] * y_array[i];
-      });
+      "CeedVectorPointwiseMult_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length),
+      KOKKOS_LAMBDA(const CeedSize i) { d_w(i) = x_array[i] * y_array[i]; });
   w_impl->dv->modify_device();
   w_impl->valid = true;  // w may have had no data before; it is fully written now
   CeedCallBackend(CeedVectorRestoreArrayRead(x, &x_array));
@@ -457,7 +451,7 @@ static int CeedVectorPointwiseMult_Kokkos(CeedVector w, CeedVector x, CeedVector
 //------------------------------------------------------------------------------
 // Norm
 //------------------------------------------------------------------------------
-static int CeedVectorNorm_Kokkos(CeedVector vec, CeedNormType type, CeedScalar *norm){
+static int CeedVectorNorm_Kokkos(CeedVector vec, CeedNormType type, CeedScalar *norm) {
   CeedVector_Kokkos            *impl;
   CeedSize                      length;
   Kokkos::DefaultExecutionSpace exec;
@@ -466,61 +460,59 @@ static int CeedVectorNorm_Kokkos(CeedVector vec, CeedNormType type, CeedScalar *
   CeedCallBackend(CeedVectorGetLength(vec, &length));
   CeedCallBackend(CeedVectorGetExec_Kokkos(vec, &exec));
 
-  impl->dv->sync_device(); // load the latest values on the device
-  auto d = impl->dv->view_device();
+  impl->dv->sync_device();  // load the latest values on the device
+  auto       d      = impl->dv->view_device();
   CeedScalar result = 0.0;
-  switch(type){
+  switch (type) {
     case CEED_NORM_1: {
-        Kokkos::parallel_reduce(
-      "CeedVectorNorm1_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i, CeedScalar &sum) {
-        sum += Kokkos::fabs(d(i));
-      }, result);
+      Kokkos::parallel_reduce(
+          "CeedVectorNorm1_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length),
+          KOKKOS_LAMBDA(const CeedSize i, CeedScalar &sum) { sum += Kokkos::fabs(d(i)); }, result);
 
       *norm = result;
       break;
-  }
+    }
     case CEED_NORM_2: {
-        Kokkos::parallel_reduce(
-      "CeedVectorNorm2_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i, CeedScalar &sum) {
-        sum += d(i) * d(i);
-      }, result);
+      Kokkos::parallel_reduce(
+          "CeedVectorNorm2_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i, CeedScalar &sum) { sum += d(i) * d(i); },
+          result);
 
       *norm = sqrt(result);
       break;
     }
     case CEED_NORM_MAX: {
-        Kokkos::parallel_reduce("CeedVectorNormMax_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length),
-            KOKKOS_LAMBDA(const CeedSize i, CeedScalar &m) { m = Kokkos::fmax(m, Kokkos::fabs(d(i))); },
-            Kokkos::Max<CeedScalar>(result));
+      Kokkos::parallel_reduce(
+          "CeedVectorNormMax_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length),
+          KOKKOS_LAMBDA(const CeedSize i, CeedScalar &m) { m = Kokkos::fmax(m, Kokkos::fabs(d(i))); }, Kokkos::Max<CeedScalar>(result));
 
       *norm = result;
       break;
     }
-}
-return CEED_ERROR_SUCCESS;
+  }
+  return CEED_ERROR_SUCCESS;
 }
 
 //------------------------------------------------------------------------------
 // SetValueStrided
 //------------------------------------------------------------------------------
-static int CeedVectorSetValueStrided_Kokkos(CeedVector vec, CeedSize start, CeedSize stop, CeedSize step, CeedScalar val){
+static int CeedVectorSetValueStrided_Kokkos(CeedVector vec, CeedSize start, CeedSize stop, CeedSize step, CeedScalar val) {
   CeedVector_Kokkos            *impl;
   CeedSize                      length;
   Kokkos::DefaultExecutionSpace exec;
-  CeedSize count;
+  CeedSize                      count;
 
   CeedCallBackend(CeedVectorGetData(vec, &impl));
   CeedCallBackend(CeedVectorGetLength(vec, &length));
   CeedCallBackend(CeedVectorGetExec_Kokkos(vec, &exec));
 
-  if(stop == -1) stop = length;
+  if (stop == -1) stop = length;
   CeedCheck(impl->valid, CeedVectorReturnCeed(vec), CEED_ERROR_BACKEND, "CeedVector must have a valid data set");
   count = (stop > start) ? (stop - start + step - 1) / step : 0;
   impl->dv->sync_device();
   auto d = impl->dv->view_device();
 
-  Kokkos::parallel_for("CeedVectorSetValueStrided_Kokkos", CeedRangePolicy_Kokkos(exec, 0, count),
-                         KOKKOS_LAMBDA(const CeedSize k) { d(start + k * step) = val; });
+  Kokkos::parallel_for(
+      "CeedVectorSetValueStrided_Kokkos", CeedRangePolicy_Kokkos(exec, 0, count), KOKKOS_LAMBDA(const CeedSize k) { d(start + k * step) = val; });
 
   impl->dv->modify_device();
   return CEED_ERROR_SUCCESS;
@@ -529,11 +521,11 @@ static int CeedVectorSetValueStrided_Kokkos(CeedVector vec, CeedSize start, Ceed
 //------------------------------------------------------------------------------
 // CopyValueStrided
 //------------------------------------------------------------------------------
-static int CeedVectorCopyStrided_Kokkos(CeedVector vec, CeedSize start, CeedSize stop, CeedSize step, CeedVector vec_copy){
+static int CeedVectorCopyStrided_Kokkos(CeedVector vec, CeedSize start, CeedSize stop, CeedSize step, CeedVector vec_copy) {
   CeedVector_Kokkos            *impl;
   CeedSize                      length, lengthVec, lengthVecCopy;
   Kokkos::DefaultExecutionSpace exec;
-  CeedSize count;
+  CeedSize                      count;
 
   CeedCallBackend(CeedVectorGetData(vec, &impl));
   CeedCallBackend(CeedVectorGetLength(vec, &lengthVec));
@@ -541,16 +533,17 @@ static int CeedVectorCopyStrided_Kokkos(CeedVector vec, CeedSize start, CeedSize
   length = std::min(lengthVec, lengthVecCopy);
   CeedCallBackend(CeedVectorGetExec_Kokkos(vec, &exec));
 
-  if(stop == -1) stop = length;
+  if (stop == -1) stop = length;
   CeedCheck(impl->valid, CeedVectorReturnCeed(vec), CEED_ERROR_BACKEND, "CeedVector must have a valid data set");
   count = (stop > start) ? (stop - start + step - 1) / step : 0;
   impl->dv->sync_device();
-  auto d = impl->dv->view_device();
+  auto        d = impl->dv->view_device();
   CeedScalar *copy_array;
   CeedCallBackend(CeedVectorGetArray(vec_copy, CEED_MEM_DEVICE, &copy_array));
 
-  Kokkos::parallel_for("CeedVectorCopyValueStrided_Kokkos", CeedRangePolicy_Kokkos(exec, 0, count),
-                         KOKKOS_LAMBDA(const CeedSize k) { copy_array[start + k * step] = d(start + k * step);});
+  Kokkos::parallel_for(
+      "CeedVectorCopyValueStrided_Kokkos", CeedRangePolicy_Kokkos(exec, 0, count),
+      KOKKOS_LAMBDA(const CeedSize k) { copy_array[start + k * step] = d(start + k * step); });
 
   CeedCallBackend(CeedVectorRestoreArray(vec_copy, &copy_array));
   return CEED_ERROR_SUCCESS;
