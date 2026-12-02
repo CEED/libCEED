@@ -48,10 +48,10 @@ information on Julia's preferences system, see
 
 ### Features of the high-level interface for libCEED
 
-#### User Q-functions
+#### User QFunctions
 
 With LibCEED.jl, it is much easier to write dimension-independent user-defined
-Q-functions that automatically work on the GPU. See the [related
+QFunctions that automatically work on the GPU. See the [related
 documentation](UserQFunctions.md) for more information.
 
 #### Safe access to CeedVector objects

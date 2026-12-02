@@ -1,6 +1,6 @@
 # Linear Algebra
 
-User Q-functions often perform small (1x1, 2x2, or 3x3) linear algebra
+User QFunctions often perform small (1x1, 2x2, or 3x3) linear algebra
 operations (determinant, matrix-vector product, etc.) at every Q-point. For good
 performance, it is important to use specialized versions of these operations for
 the given size.

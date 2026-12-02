@@ -17,7 +17,7 @@ Base.show(io::IO, ::MIME"text/plain", c::Context) =
 """
     Context(ceed::Ceed, data; mtype=MEM_HOST, cmode=USE_POINTER)
 
-Create a `CeedQFunctionContext` object that allows user Q-functions to access an arbitrary
+Create a `CeedQFunctionContext` object that allows user QFunctions to access an arbitrary
 data object. `data` should be an instance of a mutable struct. If the copy mode `cmode` is
 `USE_POINTER`, then the data will be preserved from the GC when assigned to a `QFunction`
 object using `set_context!`.
@@ -35,7 +35,7 @@ end
 
 function set_data!(ctx::Context, mtype, cmode::CopyMode, data)
     # Store a reference to the context data so that it will not be GC'd before
-    # it is accessed in the user Q-function.
+    # it is accessed in the user QFunction.
     # A reference to the context object is stored in the QFunction object, and
     # references to the QFunctions are stored in the Operator.
     # This means that when `apply!(op, ...)` is called, the context data is

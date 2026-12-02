@@ -458,7 +458,7 @@ Notable additions include:
 For this release, several improvements were made. Two new CUDA backends were added to
 the family of backends, of which, the new `cuda-gen` backend achieves state-of-the-art
 performance using single-source {ref}`CeedQFunction`. From this release, users
-can define Q-Functions in a single source code independently of the targeted backend
+can define QFunctions in a single source code independently of the targeted backend
 with the aid of a new macro `CEED QFUNCTION` to support JIT (Just-In-Time) and CPU
 compilation of the user provided {ref}`CeedQFunction` code. To allow a unified
 declaration, the {ref}`CeedQFunction` API has undergone a slight change:
@@ -476,7 +476,7 @@ This release also included various performance improvements, bug fixes, new exam
 and improved tests. Among these improvements, vectorized instructions for
 {ref}`CeedQFunction` code compiled for CPU were enhanced by using `CeedPragmaSIMD`
 instead of `CeedPragmaOMP`, implementation of a {ref}`CeedQFunction` gallery and
-identity Q-Functions were introduced, and the PETSc benchmark problems were expanded
+identity QFunctions were introduced, and the PETSc benchmark problems were expanded
 to include unstructured meshes handling were. For this expansion, the prior version of
 the PETSc BPs, which only included data associated with structured geometries, were
 renamed `bpsraw`, and the new version of the BPs, which can handle data associated

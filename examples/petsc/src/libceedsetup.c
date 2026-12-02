@@ -150,7 +150,7 @@ PetscErrorCode SetupLibceedByDegree(DM dm, Ceed ceed, CeedInt degree, CeedInt to
     CeedQFunction qf_setup_rhs;
     CeedOperator  op_setup_rhs;
     CeedVectorCreate(ceed, num_elem * num_qpts * num_comp_u, target);
-    // Create the q-function that sets up the RHS and true solution
+    // Create the QFunction that sets up the RHS and true solution
     CeedQFunctionCreateInterior(ceed, 1, bp_data.setup_rhs, bp_data.setup_rhs_loc, &qf_setup_rhs);
     CeedQFunctionAddInput(qf_setup_rhs, "x", num_comp_x, CEED_EVAL_INTERP);
     CeedQFunctionAddInput(qf_setup_rhs, "qdata", q_data_size, CEED_EVAL_NONE);
@@ -302,7 +302,7 @@ PetscErrorCode SetupErrorOperator(DM dm, Ceed ceed, BPData bp_data, CeedInt topo
   // Set up target vector
   CeedElemRestrictionCreateVector(elem_restr_u, &rhs, NULL);
   CeedVectorCreate(ceed, num_elem * num_qpts * num_comp_u, &target);
-  // Create the q-function that sets up the RHS and true solution
+  // Create the QFunction that sets up the RHS and true solution
   CeedQFunctionCreateInterior(ceed, 1, bp_data.setup_rhs, bp_data.setup_rhs_loc, &qf_setup_rhs);
   CeedQFunctionAddInput(qf_setup_rhs, "x", num_comp_x, CEED_EVAL_INTERP);
   CeedQFunctionAddInput(qf_setup_rhs, "qdata", q_data_size, CEED_EVAL_NONE);
