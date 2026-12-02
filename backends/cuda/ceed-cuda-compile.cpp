@@ -71,11 +71,14 @@ static int CeedGetNvcc_Cuda(Ceed ceed, const char **nvcc_out) {
       CeedDebug(ceed, "User specified NVCC compiler is valid\n");
       CeedCallBackend(CeedStringAllocCopy(user_nvcc, &ceed_data->nvcc));
     } else {
+      // LCOV_EXCL_START
       CeedDebug(ceed, "Could not invoke user specified NVCC compiler\n");
+      // LCOV_EXCL_STOP
     }
   }
   // Default to nvcc
   if (!ceed_data->nvcc) {
+    // LCOV_EXCL_START
     std::string nvcc_default = std::string(CeedCudaDir) + "/bin/nvcc";
 
     CeedDebug(ceed, "Default NVCC compiler: %s\n", nvcc_default.c_str());
@@ -85,6 +88,7 @@ static int CeedGetNvcc_Cuda(Ceed ceed, const char **nvcc_out) {
       CeedDebug(ceed, "Default NVCC compiler is valid\n");
       CeedCallBackend(CeedStringAllocCopy(nvcc_default.c_str(), &ceed_data->nvcc));
     }
+    // LCOV_EXCL_STOP
   }
   *nvcc_out = ceed_data->nvcc;
   return CEED_ERROR_SUCCESS;
@@ -149,9 +153,11 @@ static int CeedGetLLVMCXX_Cuda(Ceed ceed, const char **cxx_out) {
         CeedCallBackend(CeedCallSystemUnchecked(ceed, std::string(rust_cxx) + " --version", "checking Rust LLVM compiler", result));
 
         if (result.is_success) {
+          // LCOV_EXCL_START
           CeedDebug(ceed, "Detected Rust LLVM compiler: %s\n", rust_cxx.c_str());
           CeedCallBackend(CeedStringAllocCopy(rust_cxx.c_str(), &ceed_data->llvm_cxx));
           llvm_cxx = ceed_data->llvm_cxx;
+          // LCOV_EXCL_STOP
         }
       }
       if (!llvm_cxx) CeedDebug(ceed, "Could not invoke detected Rust LLVM compiler\n");
