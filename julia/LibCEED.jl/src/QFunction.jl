@@ -8,8 +8,8 @@ Base.getindex(::QFunctionNone) = C.CEED_QFUNCTION_NONE[]
 
 A libCEED `CeedQFunction` object, typically created using the [`@interior_qf`](@ref) macro.
 
-A `QFunction` can also be created from the "Q-function gallery" using
-[`create_interior_qfunction`](@ref). The identity Q-function can be created using
+A `QFunction` can also be created from the "QFunction gallery" using
+[`create_interior_qfunction`](@ref). The identity QFunction can be created using
 [`create_identity_qfunction`](@ref).
 """
 mutable struct QFunction <: AbstractQFunction
@@ -34,7 +34,7 @@ Base.show(io::IO, ::MIME"text/plain", qf::QFunction) =
 function create_interior_qfunction(c::Ceed, f::UserQFunction; vlength=1)
     ref = Ref{C.CeedQFunction}()
     # Use empty string as source location to indicate to libCEED that there is
-    # no C source for this Q-function
+    # no C source for this QFunction
     C.CeedQFunctionCreateInterior(c[], vlength, f.fptr, "", ref)
     # COV_EXCL_START
     if !isnothing(f.cuf)
@@ -42,7 +42,7 @@ function create_interior_qfunction(c::Ceed, f::UserQFunction; vlength=1)
     elseif iscuda(c) && !isdefined(@__MODULE__, :CUDA)
         error(
             string(
-                "In order to use user Q-functions with a CUDA backend, the CUDA.jl package ",
+                "In order to use user QFunctions with a CUDA backend, the CUDA.jl package ",
                 "must be loaded",
             ),
         )
@@ -54,7 +54,7 @@ end
 """
     create_interior_qfunction(ceed::Ceed, name::AbstractString)
 
-Create a [`QFunction`](@ref) from the Q-function gallery, using the provided name.
+Create a [`QFunction`](@ref) from the QFunction gallery, using the provided name.
 
 # Examples
 
@@ -81,7 +81,7 @@ end
 Create an identity [`QFunction`](@ref). Inputs are written into outputs in the order given.
 This is useful for [`Operators`](@ref Operator) that can be represented with only the action
 of a [`ElemRestriction`](@ref) and [`Basis`](@ref), such as restriction and prolongation
-operators for p-multigrid. Backends may optimize `CeedOperators` with this Q-function to
+operators for p-multigrid. Backends may optimize `CeedOperators` with this QFunction to
 avoid the copy of input data to output fields by using the same memory location for both.
 """
 function create_identity_qfunction(c::Ceed, size, inmode::EvalMode, outmode::EvalMode)
@@ -101,7 +101,7 @@ end
 """
     set_context!(qf::QFunction, ctx::Context)
 
-Associate a [`Context`](@ref) object `ctx` with the given Q-function `qf`.
+Associate a [`Context`](@ref) object `ctx` with the given QFunction `qf`.
 """
 function set_context!(qf::QFunction, ctx)
     # Preserve the context data from the GC by storing a reference

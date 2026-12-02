@@ -95,7 +95,7 @@ function generate_user_qfunction(
     if iscuda(ceed)
         getresource(ceed) == "/gpu/cuda/gen" && error(
             string(
-                "/gpu/cuda/gen is not compatible with user Q-functions defined with ",
+                "/gpu/cuda/gen is not compatible with user QFunctions defined with ",
                 "libCEED.jl.\nPlease use a different backend, for example: /gpu/cuda/shared ",
                 "or /gpu/cuda/ref",
             ),
@@ -118,7 +118,7 @@ function generate_user_qfunction(
         else
             error(
                 string(
-                    "User Q-functions with CUDA backends require the CUDA.jl package to be ",
+                    "User QFunctions with CUDA backends require the CUDA.jl package to be ",
                     "loaded.\nThe libCEED backend is: $(getresource(ceed))\n",
                     "Please ensure that the CUDA.jl package is installed and loaded.",
                 ),
@@ -191,8 +191,8 @@ end
 """
     @interior_qf name=def
 
-Creates a user-defined interior (volumetric) Q-function, and assigns it to a variable named
-`name`. The definition of the Q-function is given as:
+Creates a user-defined interior (volumetric) QFunction, and assigns it to a variable named
+`name`. The definition of the QFunction is given as:
 ```
 @interior_qf user_qf=(
     ceed::CEED,
@@ -205,13 +205,13 @@ Creates a user-defined interior (volumetric) Q-function, and assigns it to a var
 )
 ```
 The definitions of form `const=val` are used for definitions which will be compile-time
-constants in the Q-function. For example, if `dim` is a variable set to the dimension of the
-problem, then `dim=dim` will make `dim` available in the body of the Q-function as a
+constants in the QFunction. For example, if `dim` is a variable set to the dimension of the
+problem, then `dim=dim` will make `dim` available in the body of the QFunction as a
 compile-time constant.
 
-If the user wants to provide a context struct to the Q-function, that can be achieved by
+If the user wants to provide a context struct to the QFunction, that can be achieved by
 optionally including `ctx::ContextType`, where `ContextType` is the type of the context
-struct, and `ctx` is the name to which is will be bound in the body of the Q-function.
+struct, and `ctx` is the name to which is will be bound in the body of the QFunction.
 
 This is followed by the definition of the input and output arrays, which take the form
 `(arr_name, (:in|:out), EvalMode, dims...)`. Each array will be bound to a variable named
@@ -221,7 +221,7 @@ consists of scalars (one number per Q-point) then `dims` should be omitted.
 
 # Examples
 
-- Q-function to compute the "Q-data" for the mass operator, which is given by the quadrature
+- QFunction to compute the "Q-data" for the mass operator, which is given by the quadrature
   weight times the Jacobian determinant. The mesh Jacobian (the gradient of the nodal mesh
   points) and the quadrature weights are given as input arrays, and the Q-data is the output
   array. `dim` is given as a compile-time constant, and so the array `J` is statically

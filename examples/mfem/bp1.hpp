@@ -113,13 +113,13 @@ class CeedMassOperator : public mfem::Operator {
 
     CeedVectorCreate(ceed, num_elem * nqpts, &qdata);
 
-    // Context data to be passed to the 'f_build_mass' Q-function.
+    // Context data to be passed to the 'f_build_mass' QFunction.
     build_ctx_data.dim       = mesh->Dimension();
     build_ctx_data.space_dim = dim;
     CeedQFunctionContextCreate(ceed, &build_ctx);
     CeedQFunctionContextSetData(build_ctx, CEED_MEM_HOST, CEED_USE_POINTER, sizeof(build_ctx_data), &build_ctx_data);
 
-    // Create the Q-function that builds the mass operator (i.e. computes its quadrature data) and set its context data.
+    // Create the QFunction that builds the mass operator (i.e. computes its quadrature data) and set its context data.
     CeedQFunctionCreateInterior(ceed, 1, f_build_mass, f_build_mass_loc, &build_qfunc);
     CeedQFunctionAddInput(build_qfunc, "dx", ncompx * dim, CEED_EVAL_GRAD);
     CeedQFunctionAddInput(build_qfunc, "weights", 1, CEED_EVAL_WEIGHT);
@@ -135,7 +135,7 @@ class CeedMassOperator : public mfem::Operator {
     // Compute the quadrature data for the mass operator.
     CeedOperatorApply(build_oper, node_coords, qdata, CEED_REQUEST_IMMEDIATE);
 
-    // Create the Q-function that defines the action of the mass operator.
+    // Create the QFunction that defines the action of the mass operator.
     CeedQFunctionCreateInterior(ceed, 1, f_apply_mass, f_apply_mass_loc, &apply_qfunc);
     CeedQFunctionAddInput(apply_qfunc, "u", 1, CEED_EVAL_INTERP);
     CeedQFunctionAddInput(apply_qfunc, "qdata", 1, CEED_EVAL_NONE);

@@ -20,7 +20,7 @@
 
 
 /**
- * Context passed to libCEED Q-function.
+ * Context passed to libCEED QFunction.
  */
 struct BuildContext
 {
@@ -30,7 +30,7 @@ struct BuildContext
 
 
 /**
- * libCEED Q-function for building quadrature data for a mass operator
+ * libCEED QFunction for building quadrature data for a mass operator
  */
 CEED_QFUNCTION(f_build_mass)
 (void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out)
@@ -69,7 +69,7 @@ CEED_QFUNCTION(f_build_mass)
 
 
 /**
- * libCEED Q-function for applying a mass operator
+ * libCEED QFunction for applying a mass operator
  */
 CEED_QFUNCTION(f_apply_mass)
 (void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out)
@@ -90,7 +90,7 @@ CEED_QFUNCTION(f_apply_mass)
 
 
 /**
- * libCEED Q-function for applying a vector mass operator
+ * libCEED QFunction for applying a vector mass operator
  */
 CEED_QFUNCTION(f_apply_mass_vec)
 (void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out)
@@ -131,7 +131,7 @@ CEED_QFUNCTION(f_apply_mass_vec)
 
 
 /**
- * libCEED Q-function for building quadrature data for a Poisson operator
+ * libCEED QFunction for building quadrature data for a Poisson operator
  */
 CEED_QFUNCTION(f_build_poisson)
 (void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out)
@@ -198,7 +198,7 @@ CEED_QFUNCTION(f_build_poisson)
 
 
 /**
- * libCEED Q-function for applying a Poisson operator
+ * libCEED QFunction for applying a Poisson operator
  */
 CEED_QFUNCTION(f_apply_poisson)
 (void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out)
@@ -242,7 +242,7 @@ CEED_QFUNCTION(f_apply_poisson)
 
 
 /**
- *libCEED Q-function for applying a vector Poisson operator
+ *libCEED QFunction for applying a vector Poisson operator
  */
 CEED_QFUNCTION(f_apply_poisson_vec)
 (void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out)

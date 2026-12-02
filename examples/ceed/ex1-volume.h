@@ -12,7 +12,7 @@ struct BuildContext {
   CeedInt dim, space_dim;
 };
 
-/// libCEED Q-function for building quadrature data for a mass operator
+/// libCEED QFunction for building quadrature data for a mass operator
 CEED_QFUNCTION(build_mass)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   struct BuildContext *build_data = (struct BuildContext *)ctx;
 
@@ -51,7 +51,7 @@ CEED_QFUNCTION(build_mass)(void *ctx, const CeedInt Q, const CeedScalar *const *
   return CEED_ERROR_SUCCESS;
 }
 
-/// libCEED Q-function for applying a mass operator
+/// libCEED QFunction for applying a mass operator
 CEED_QFUNCTION(apply_mass)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   // in[0], out[0] are solution variables with shape [1, Q]
   // in[1] is quadrature data with shape [1, Q]

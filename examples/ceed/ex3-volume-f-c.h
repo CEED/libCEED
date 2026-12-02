@@ -7,7 +7,7 @@
 
 #include <ceed/types.h>
 
-/// libCEED Q-function for building quadrature data for a mass + diffusion operator
+/// libCEED QFunction for building quadrature data for a mass + diffusion operator
 /// Context is a long long int array: ctx[0] = dim, ctx[1] = space_dim
 /// This matches the Fortran integer*8 ctx(2) convention and enables GPU execution
 CEED_QFUNCTION(build_mass_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
@@ -90,7 +90,7 @@ CEED_QFUNCTION(build_mass_diff)(void *ctx, const CeedInt Q, const CeedScalar *co
   return CEED_ERROR_SUCCESS;
 }
 
-/// libCEED Q-function for applying a mass + diffusion operator
+/// libCEED QFunction for applying a mass + diffusion operator
 /// Context is a long long int array: ctx[0] = dim, ctx[1] = space_dim
 /// This matches the Fortran integer*8 ctx(2) convention and enables GPU execution
 CEED_QFUNCTION(apply_mass_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {

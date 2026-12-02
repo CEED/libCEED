@@ -729,7 +729,7 @@ PetscErrorCode SetupProblemSwarm(DM dm_swarm, Ceed ceed, BPData bp_data, CeedDat
     CeedElemRestrictionCreateVector(elem_restr_u_points, &target_ceed, NULL);
     CeedElemRestrictionCreateVector(elem_restr_u_mesh, &rhs_ceed, NULL);
 
-    // Create the q-function that sets up the RHS and true solution
+    // Create the QFunction that sets up the RHS and true solution
     CeedQFunctionCreateInterior(ceed, 1, bp_data.setup_rhs, bp_data.setup_rhs_loc, &qf_setup_rhs);
     CeedQFunctionAddInput(qf_setup_rhs, "x", dim, CEED_EVAL_INTERP);
     CeedQFunctionAddInput(qf_setup_rhs, "qdata", q_data_size, CEED_EVAL_NONE);

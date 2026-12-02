@@ -7,7 +7,7 @@
 
 #include <ceed/types.h>
 
-/// libCEED Q-function for building quadrature data for a diffusion operator
+/// libCEED QFunction for building quadrature data for a diffusion operator
 CEED_QFUNCTION(build_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   const long dim       = ((const long *)ctx)[0];
   const long space_dim = ((const long *)ctx)[1];
@@ -78,7 +78,7 @@ CEED_QFUNCTION(build_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *
   return CEED_ERROR_SUCCESS;
 }
 
-/// libCEED Q-function for applying a diff operator
+/// libCEED QFunction for applying a diff operator
 CEED_QFUNCTION(apply_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   const long dim = ((const long *)ctx)[0];
 
