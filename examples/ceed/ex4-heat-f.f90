@@ -243,7 +243,6 @@ program main
     integer mesh_basis, sol_basis
     integer*8 offset
     integer*8 u_offset
-    integer*8 v_offset
     integer build_ctx
     integer build_ctx_size
     parameter(build_ctx_size = 2)
@@ -546,20 +545,8 @@ program main
 ! Forward Euler time step
     do step = 1, num_steps
       call ceedoperatorapply(op_diff, u, v, ceed_request_immediate, err)
-      offset = 0
-      u_offset = 0
-      v_offset = 0
-      call ceedvectorgetarray(v, ceed_mem_host, v_array, v_offset, err)
-      call ceedvectorgetarrayread(m_inv, ceed_mem_host, m_inv_arr, offset, err)
-      call ceedvectorgetarray(u, ceed_mem_host, u_array, u_offset, err)
-      do i = 1, sol_size
-        v_array(v_offset + i) = m_inv_arr(offset + i) * v_array(v_offset + i)
-        v_array(v_offset + i) = -dt * v_array(v_offset + i)
-        u_array(u_offset + i) = u_array(u_offset + i) + v_array(v_offset + i)
-      end do
-      call ceedvectorrestorearray(u, u_array, u_offset, err)
-      call ceedvectorrestorearray(v, v_array, v_offset, err)
-      call ceedvectorrestorearrayread(m_inv, m_inv_arr, offset, err)
+      call ceedvectorpointwisemult(v, m_inv, v, err)
+      call ceedvectoraxpy(u, -dt, v, err)
       call ceedvectornorm(u, ceed_norm_max, max_u, err)
       if (test /= 1) then
 ! LCOV_EXCL_START
