@@ -306,7 +306,6 @@ program main
         case ('-n')
           call get_command_argument(i + 1, arg_value)
           read(arg_value, '(I10)') num_steps
-
 ! LCOV_EXCL_STOP
 
         case ('-t')
