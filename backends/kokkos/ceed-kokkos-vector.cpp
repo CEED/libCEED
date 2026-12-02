@@ -424,7 +424,81 @@ static int CeedVectorAXPBY_Kokkos(CeedVector y, CeedScalar alpha, CeedScalar bet
   return CEED_ERROR_SUCCESS;
 }
 
+//------------------------------------------------------------------------------
+// PointwiseMult
+//------------------------------------------------------------------------------
+static int CeedVectorPointwiseMult_Kokkos(CeedVector w, CeedVector x, CeedVector y) {
+  CeedVector_Kokkos            *w_impl;
+  CeedSize                      length;
+  Kokkos::DefaultExecutionSpace exec;
 
+  CeedCallBackend(CeedVectorGetData(w, &w_impl));
+  CeedCallBackend(CeedVectorGetLength(w, &length));
+  CeedCallBackend(CeedVectorGetExec_Kokkos(w, &exec));
+
+  const CeedScalar *x_array;
+  const CeedScalar *y_array;
+  CeedCallBackend(CeedVectorGetArrayRead(x, CEED_MEM_DEVICE, &x_array)); // read x through the interface and lock read
+  CeedCallBackend(CeedVectorGetArrayRead(y, CEED_MEM_DEVICE, &y_array)); // read y through the interface and lock read
+  
+  w_impl->dv->clear_sync_state(); // every value of w is overwritten
+  auto d_w = w_impl->dv->view_device();
+  Kokkos::parallel_for(
+      "CeedVectorPointwiseMult_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i) {
+        d_w(i) = x_array[i] * y_array[i];
+      });
+  w_impl->dv->modify_device();
+  w_impl->valid = true;  // w may have had no data before; it is fully written now
+  CeedCallBackend(CeedVectorRestoreArrayRead(x, &x_array));
+  CeedCallBackend(CeedVectorRestoreArrayRead(y, &y_array));
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
+// Norm
+//------------------------------------------------------------------------------
+static int CeedVectorNorm_Kokkos(CeedVector vec, CeedNormType type, CeedScalar *norm){
+  CeedVector_Kokkos            *impl;
+  CeedSize                      length;
+  Kokkos::DefaultExecutionSpace exec;
+
+  CeedCallBackend(CeedVectorGetData(vec, &impl));
+  CeedCallBackend(CeedVectorGetLength(vec, &length));
+  CeedCallBackend(CeedVectorGetExec_Kokkos(vec, &exec));
+
+  impl->dv->sync_device(); // load the latest values on the device
+  auto d = impl->dv->view_device();
+  CeedScalar result = 0.0;
+  switch(type){
+    case CEED_NORM_1: {
+        Kokkos::parallel_reduce(
+      "CeedVectorNorm1_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i, CeedScalar &sum) {
+        sum += Kokkos::fabs(d(i));
+      }, result);
+
+      *norm = result;
+      break;
+  }
+    case CEED_NORM_2: {
+        Kokkos::parallel_reduce(
+      "CeedVectorNorm2_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length), KOKKOS_LAMBDA(const CeedSize i, CeedScalar &sum) {
+        sum += d(i) * d(i);
+      }, result);
+
+      *norm = sqrt(result);
+      break;
+    }
+    case CEED_NORM_MAX: {
+        Kokkos::parallel_reduce("CeedVectorNormMax_Kokkos", CeedRangePolicy_Kokkos(exec, 0, length),
+            KOKKOS_LAMBDA(const CeedSize i, CeedScalar &m) { m = Kokkos::fmax(m, Kokkos::fabs(d(i))); },
+            Kokkos::Max<CeedScalar>(result));
+
+      *norm = result;
+      break;
+    }
+}
+return CEED_ERROR_SUCCESS;
+}
 
 //------------------------------------------------------------------------------
 // Vector Create
@@ -434,6 +508,7 @@ int CeedVectorCreate_Kokkos(CeedSize n, CeedVector vec) {
   CeedVector_Kokkos *impl;
 
   CeedCallBackend(CeedVectorGetCeed(vec, &ceed));
+
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "HasValidArray", CeedVectorHasValidArray_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "Destroy", CeedVectorDestroy_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "SetArray", CeedVectorSetArray_Kokkos));
@@ -450,6 +525,8 @@ int CeedVectorCreate_Kokkos(CeedSize n, CeedVector vec) {
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "Filter", CeedVectorFilter_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "AXPY", CeedVectorAXPY_Kokkos));
   CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "AXPBY", CeedVectorAXPBY_Kokkos));
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "PointwiseMult", CeedVectorPointwiseMult_Kokkos));
+  CeedCallBackend(CeedSetBackendFunction(ceed, "Vector", vec, "Norm", CeedVectorNorm_Kokkos));
 
   CeedCallBackend(CeedDestroy(&ceed));
   CeedCallBackend(CeedCalloc(1, &impl));
