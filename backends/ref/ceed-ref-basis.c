@@ -73,10 +73,22 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
   CeedCallBackend(CeedBasisHasCollocatedGrad(basis, &has_collocated_grad));
   if (is_tensor_basis) {
     // Tensor basis
-    CeedInt P_1d, Q_1d;
+    CeedInt     P_1d, Q_1d;
+    CeedScalar *scratch_arr_1 = NULL, *scratch_arr_2 = NULL;
+    CeedVector  scratch_vec_1, scratch_vec_2;
 
     CeedCallBackend(CeedBasisGetNumNodes1D(basis, &P_1d));
     CeedCallBackend(CeedBasisGetNumQuadraturePoints1D(basis, &Q_1d));
+    if (eval_mode != CEED_EVAL_WEIGHT) {
+      CeedSize len = num_elem * num_comp * Q_1d * CeedIntPow(P_1d > Q_1d ? P_1d : Q_1d, dim - 1);
+
+      CeedCallBackend(CeedGetWorkVector(ceed, len, &scratch_vec_1));
+      CeedCallBackend(CeedGetWorkVector(ceed, len, &scratch_vec_2));
+      CeedCallBackend(CeedVectorGetArrayWrite(scratch_vec_1, CEED_MEM_HOST, &scratch_arr_1));
+      CeedCallBackend(CeedVectorGetArrayWrite(scratch_vec_2, CEED_MEM_HOST, &scratch_arr_2));
+    }
+    CeedScalar *scratch[2] = {scratch_arr_1, scratch_arr_2};
+
     switch (eval_mode) {
       // Interpolate to/from quadrature points
       case CEED_EVAL_INTERP: {
@@ -91,7 +103,6 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
           }
 
           CeedInt           pre = num_comp * CeedIntPow(P, dim - 1), post = num_elem;
-          CeedScalar        tmp[2][num_elem * num_comp * Q * CeedIntPow(P > Q ? P : Q, dim - 1)];
           const CeedScalar *interp_1d;
           CeedSymmetryType  interp_1d_symmetry;
           const CeedScalar *interp_1d_even = NULL, *interp_1d_odd = NULL;
@@ -110,10 +121,11 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
           for (CeedInt d = 0; d < dim; d++) {
             if (use_even_odd) {
               CeedCallBackend(CeedTensorContractApplyEvenOdd(contract, pre, P, post, Q, interp_1d_even, interp_1d_odd, interp_1d_symmetry, t_mode,
-                                                             add && (d == dim - 1), d == 0 ? u : tmp[d % 2], d == dim - 1 ? v : tmp[(d + 1) % 2]));
+                                                             add && (d == dim - 1), d == 0 ? u : scratch[d % 2],
+                                                             d == dim - 1 ? v : scratch[(d + 1) % 2]));
             } else {
-              CeedCallBackend(CeedTensorContractApply(contract, pre, P, post, Q, interp_1d, t_mode, add && (d == dim - 1), d == 0 ? u : tmp[d % 2],
-                                                      d == dim - 1 ? v : tmp[(d + 1) % 2]));
+              CeedCallBackend(CeedTensorContractApply(contract, pre, P, post, Q, interp_1d, t_mode, add && (d == dim - 1),
+                                                      d == 0 ? u : scratch[d % 2], d == dim - 1 ? v : scratch[(d + 1) % 2]));
             }
             pre /= P;
             post *= Q;
@@ -166,14 +178,17 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
             post *= Q;
           }
         } else if (has_collocated_grad && dim == 3) {  // Use Collocated gradient to cut FLOPs
-          CeedScalar        tmp[2][num_elem * num_comp * Q * CeedIntPow(P > Q ? P : Q, dim - 1)];
-          CeedScalar        interp[num_elem * num_comp * Q * CeedIntPow(P > Q ? P : Q, dim - 1)];
+          CeedScalar       *interp_scratch;
+          CeedVector        interp_scratch_vec;
           CeedSymmetryType  interp_1d_symmetry;
           const CeedScalar *interp_1d;
           const CeedScalar *interp_1d_even = NULL, *interp_1d_odd = NULL;
           CeedSymmetryType  collo_grad_1d_symmetry;
           const CeedScalar *collo_grad_1d;
           const CeedScalar *collo_grad_1d_even = NULL, *collo_grad_1d_odd = NULL;
+
+          CeedCallBackend(CeedGetWorkVector(ceed, num_elem * num_comp * CeedIntPow(Q_1d, dim), &interp_scratch_vec));
+          CeedCallBackend(CeedVectorGetArrayWrite(interp_scratch_vec, CEED_MEM_HOST, &interp_scratch));
 
           CeedCallBackend(CeedBasisGetInterp1D(basis, &interp_1d));
           CeedCallBackend(CeedBasisGetCollocatedGrad1D(basis, &collo_grad_1d));
@@ -205,8 +220,8 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
 
             for (CeedInt d = 0; d < dim; d++) {
               const CeedInt     is_add = (t_mode == CEED_TRANSPOSE) && (d > 0);
-              const CeedScalar *in     = is_notranspose ? (d == 0 ? u : tmp[d % 2]) : &u[d * num_qpts * num_comp * num_elem];
-              CeedScalar       *out    = is_notranspose ? (d == dim - 1 ? interp : tmp[(d + 1) % 2]) : interp;
+              const CeedScalar *in     = is_notranspose ? (d == 0 ? u : scratch[d % 2]) : &u[d * num_qpts * num_comp * num_elem];
+              CeedScalar       *out    = is_notranspose ? (d == dim - 1 ? interp_scratch : scratch[(d + 1) % 2]) : interp_scratch;
 
               if (use_even_odd) {
                 CeedCallBackend(CeedTensorContractApplyEvenOdd(contract, pre, P, post, Q, t_even, t_odd, t_symmetry, t_mode, is_add, in, out));
@@ -235,8 +250,8 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
 
             for (CeedInt d = 0; d < dim; d++) {
               const CeedInt     is_add = (t_mode == CEED_NOTRANSPOSE && apply_add) || (t_mode == CEED_TRANSPOSE && (d == dim - 1));
-              const CeedScalar *in     = is_notranspose ? interp : (d == 0 ? interp : tmp[d % 2]);
-              CeedScalar       *out    = is_notranspose ? &v[d * num_qpts * num_comp * num_elem] : (d == dim - 1 ? v : tmp[(d + 1) % 2]);
+              const CeedScalar *in     = is_notranspose ? interp_scratch : (d == 0 ? interp_scratch : scratch[d % 2]);
+              CeedScalar       *out    = is_notranspose ? &v[d * num_qpts * num_comp * num_elem] : (d == dim - 1 ? v : scratch[(d + 1) % 2]);
 
               if (use_even_odd) {
                 CeedCallBackend(CeedTensorContractApplyEvenOdd(contract, pre, P, post, Q, t_even, t_odd, t_symmetry, t_mode, is_add, in, out));
@@ -247,6 +262,8 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
               post *= Q;
             }
           }
+          CeedCallBackend(CeedVectorRestoreArray(interp_scratch_vec, &interp_scratch));
+          CeedCallBackend(CeedRestoreWorkVector(ceed, &interp_scratch_vec));
         } else {  // Underintegration, P > Q
           CeedSymmetryType  interp_1d_symmetry;
           const CeedScalar *interp_1d;
@@ -277,7 +294,6 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
             P = Q_1d;
             Q = P_1d;
           }
-          CeedScalar tmp[2][num_elem * num_comp * Q * CeedIntPow(P > Q ? P : Q, dim - 1)];
 
           // Dim**2 contractions, apply grad when pass == dim
           for (CeedInt p = 0; p < dim; p++) {
@@ -289,8 +305,8 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
               const CeedSymmetryType t_symmetry   = (p == d) ? grad_1d_symmetry : interp_1d_symmetry;
               const CeedScalar      *t_even       = (p == d) ? grad_1d_even : interp_1d_even;
               const CeedScalar      *t_odd        = (p == d) ? grad_1d_odd : interp_1d_odd;
-              const CeedScalar      *in           = d == 0 ? (t_mode == CEED_NOTRANSPOSE ? u : &u[p * num_comp * num_qpts * num_elem]) : tmp[d % 2];
-              CeedScalar            *out = d == dim - 1 ? (t_mode == CEED_TRANSPOSE ? v : &v[p * num_comp * num_qpts * num_elem]) : tmp[(d + 1) % 2];
+              const CeedScalar      *in = d == 0 ? (t_mode == CEED_NOTRANSPOSE ? u : &u[p * num_comp * num_qpts * num_elem]) : scratch[d % 2];
+              CeedScalar *out = d == dim - 1 ? (t_mode == CEED_TRANSPOSE ? v : &v[p * num_comp * num_qpts * num_elem]) : scratch[(d + 1) % 2];
 
               if (use_even_odd) {
                 CeedCallBackend(CeedTensorContractApplyEvenOdd(contract, pre, P, post, Q, t_even, t_odd, t_symmetry, t_mode, add && (d == dim - 1),
@@ -332,6 +348,12 @@ static int CeedBasisApplyCore_Ref(CeedBasis basis, bool apply_add, CeedInt num_e
       case CEED_EVAL_NONE:
         return CeedError(ceed, CEED_ERROR_BACKEND, "CEED_EVAL_NONE does not make sense in this context");
         // LCOV_EXCL_STOP
+    }
+    if (eval_mode != CEED_EVAL_WEIGHT) {
+      CeedCallBackend(CeedVectorRestoreArray(scratch_vec_1, &scratch_arr_1));
+      CeedCallBackend(CeedVectorRestoreArray(scratch_vec_2, &scratch_arr_2));
+      CeedCallBackend(CeedRestoreWorkVector(ceed, &scratch_vec_1));
+      CeedCallBackend(CeedRestoreWorkVector(ceed, &scratch_vec_2));
     }
   } else {
     // Non-tensor basis
