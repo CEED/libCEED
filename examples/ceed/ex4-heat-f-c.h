@@ -108,7 +108,7 @@ CEED_QFUNCTION(apply_mass)(void *ctx, const CeedInt Q, const CeedScalar *const *
   return CEED_ERROR_SUCCESS;
 }
 
-/// libCEED Q-function for applying a diffusion operator
+/// libCEED QFunction for applying a diffusion operator
 CEED_QFUNCTION(apply_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   const long dim = ((const long *)ctx)[0];
 
