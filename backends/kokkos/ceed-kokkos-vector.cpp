@@ -51,20 +51,33 @@ static int CeedVectorDestroy_Kokkos(CeedVector vec) {
 }
 
 //------------------------------------------------------------------------------
-// Drop borrowed arrays: replace any side that is a user's array (from an earlier USE_POINTER) with our own memory,
-// so we never read or write an array the user may have already freed. Old data is lost, which is fine because
-// SetArray replaces all data anyway.
+// Drop a borrowed array on one side: if that side is a user's array (from an earlier USE_POINTER), replace it with
+// our own memory. The other side is kept as it is (same as cuda-ref, where each side has its own pointers).
+// That side's old data is lost, so callers only use this when that side is overwritten or handed back to the user.
 //------------------------------------------------------------------------------
-static int CeedVectorDropBorrowed_Kokkos(CeedVector_Kokkos *impl, CeedSize length) {
-  if (!impl->h_array_borrowed && !impl->d_array_borrowed) return CEED_ERROR_SUCCESS;
+static int CeedVectorDropBorrowed_Kokkos(CeedVector_Kokkos *impl, CeedSize length, CeedMemType mem_type) {
+  switch (mem_type) {
+    case CEED_MEM_HOST: {
+      if (!impl->h_array_borrowed) return CEED_ERROR_SUCCESS;
+      CeedDualView_Kokkos::t_dev  d = impl->dv->view_device();                                           // keep the device side
+      CeedDualView_Kokkos::t_host h = CeedDualView_Kokkos::t_host("CeedVector_Kokkos", (size_t)length);  // our own host memory
 
-  CeedDualView_Kokkos::t_dev  d = impl->d_array_borrowed ? CeedDualView_Kokkos::t_dev("CeedVector_Kokkos", (size_t)length) : impl->dv->view_device();
-  CeedDualView_Kokkos::t_host h = impl->h_array_borrowed ? CeedDualView_Kokkos::t_host("CeedVector_Kokkos", (size_t)length) : impl->dv->view_host();
+      delete impl->dv;
+      impl->dv               = new CeedDualView_Kokkos(d, h);  // fresh flags, both 0
+      impl->h_array_borrowed = NULL;
+      break;
+    }
+    case CEED_MEM_DEVICE: {
+      if (!impl->d_array_borrowed) return CEED_ERROR_SUCCESS;
+      CeedDualView_Kokkos::t_dev  d = CeedDualView_Kokkos::t_dev("CeedVector_Kokkos", (size_t)length);  // our own device memory
+      CeedDualView_Kokkos::t_host h = impl->dv->view_host();                                            // keep the host side
 
-  delete impl->dv;
-  impl->dv               = new CeedDualView_Kokkos(d, h);  // fresh flags, both 0
-  impl->h_array_borrowed = NULL;
-  impl->d_array_borrowed = NULL;
+      delete impl->dv;
+      impl->dv               = new CeedDualView_Kokkos(d, h);  // fresh flags, both 0
+      impl->d_array_borrowed = NULL;
+      break;
+    }
+  }
   return CEED_ERROR_SUCCESS;
 }
 
@@ -78,13 +91,14 @@ static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedC
   CeedCallBackend(CeedVectorGetData(vec, &impl));
   CeedCallBackend(CeedVectorGetLength(vec, &length));
 
-  // never keep using a user's old array
-  CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length));
-
+  // Borrowed arrays: only the side being set can change. COPY_VALUES copies into that side, even if it is a user's
+  // borrowed array (same as cuda-ref); OWN_POINTER and USE_POINTER replace that side. The other side is always kept.
   switch (mem_type) {
     case CEED_MEM_HOST: {
       if (copy_mode == CEED_COPY_VALUES ||
           copy_mode == CEED_OWN_POINTER) {  // copy into DualView for the 2 modes, but one extra step for CEED_OWN_POINTER
+        // OWN_POINTER: copy into our own memory, not into an older borrowed array
+        if (copy_mode == CEED_OWN_POINTER) CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length, CEED_MEM_HOST));
         // new data replaces everything, therefore neither side (host or device) is newer anymore
         impl->dv->clear_sync_state();
         if (array) {
@@ -95,12 +109,13 @@ static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedC
 
       } else {  // CEED_USE_POINTER
         if (!array) {
-          // nothing to borrow: keep our own memory, but there is no valid data (same as cuda-ref)
+          // nothing to borrow: stop using any old borrowed host array, but there is no valid data (same as cuda-ref)
+          CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length, CEED_MEM_HOST));
           impl->dv->clear_sync_state();
           impl->valid = false;
           return CEED_ERROR_SUCCESS;
         }
-        CeedDualView_Kokkos::t_dev     d = impl->dv->view_device();  // keep our device memory (a handle, nothing is copied)
+        CeedDualView_Kokkos::t_dev     d = impl->dv->view_device();  // keep the device side (a handle, nothing is copied)
         CeedDualView_Kokkos::t_host_um h(array, (size_t)length);     // the user's array becomes the host side, never freed by Kokkos
 
         delete impl->dv;
@@ -112,6 +127,8 @@ static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedC
     }
     case CEED_MEM_DEVICE: {
       if (copy_mode == CEED_COPY_VALUES || copy_mode == CEED_OWN_POINTER) {
+        // OWN_POINTER: copy into our own memory, not into an older borrowed array
+        if (copy_mode == CEED_OWN_POINTER) CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length, CEED_MEM_DEVICE));
         impl->dv->clear_sync_state();
         if (array) {
           CeedDualView_Kokkos::t_dev_um user_view(array, (size_t)length);  // wrapping the given array into unmanaged device view
@@ -127,12 +144,13 @@ static int CeedVectorSetArray_Kokkos(CeedVector vec, CeedMemType mem_type, CeedC
         }
       } else {  // CEED_USE_POINTER
         if (!array) {
-          // nothing to borrow: keep our own memory, but there is no valid data (same as cuda-ref)
+          // nothing to borrow: stop using any old borrowed device array, but there is no valid data (same as cuda-ref)
+          CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length, CEED_MEM_DEVICE));
           impl->dv->clear_sync_state();
           impl->valid = false;
           return CEED_ERROR_SUCCESS;
         }
-        CeedDualView_Kokkos::t_host   h = impl->dv->view_host();  // keep our host memory
+        CeedDualView_Kokkos::t_host   h = impl->dv->view_host();  // keep the host side
         CeedDualView_Kokkos::t_dev_um d(array, (size_t)length);   // the user's array becomes the device side
 
         delete impl->dv;
@@ -281,7 +299,7 @@ static int CeedVectorTakeArray_Kokkos(CeedVector vec, CeedMemType mem_type, Ceed
     }
   }
 
-  CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length));
+  CeedCallBackend(CeedVectorDropBorrowed_Kokkos(impl, length, mem_type));  // only the side handed back to the user
   impl->valid = false;
   return CEED_ERROR_SUCCESS;
 }
