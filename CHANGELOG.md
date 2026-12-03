@@ -8,6 +8,8 @@ On this page we provide a summary of the main API changes, new features and exam
 
 ### New features
 
+- Add caching for CPU and CUDA JiT kernels.
+
 (v1-1-2)=
 
 ## v1.1.2 (November 21, 2026)
