@@ -862,7 +862,7 @@ ifneq ($(and $(KOKKOS_CUDA),$(CUDA_LIB_DIR)),) # enters inside if kokkos has cud
   KOKKOS_CXXFLAGS ?= -std=c++20 --extended-lambda # extra compiler flags
   kokkos.o := $(kokkos.cpp:%.cpp=$(OBJDIR)/%.o) # converting the list of kokkos .cpp backend files to .o, so that we can append the nvcc_wrapper
   $(kokkos.o) : CXX := $(abspath $(KOKKOS_DIR))/bin/nvcc_wrapper
-  $(kokkos.o) : CXXFLAGS := $(filter-out -std=c++11,$(CXXFLAGS)) $(KOKKOS_CXXFLAGS)
+  $(kokkos.o) : CXXFLAGS := $(filter-out -std=c++11 -MMD -MP,$(CXXFLAGS)) $(KOKKOS_CXXFLAGS)
   $(kokkos.o) $(kokkos.cpp:%=%.tidy) $(kokkos.cpp:%=%.tidy-fix) $(kokkos.hpp:%=%.tidy-fix) : CPPFLAGS += -isystem $(abspath $(KOKKOS_DIR))/include $(CUDA_CPPFLAGS)
   PKG_LIBS            += -L$(abspath $(KOKKOS_DIR))/lib -L$(abspath $(KOKKOS_DIR))/lib64 -lkokkoscontainers -lkokkoscore -ldl
   LIBCEED_CONTAINS_CXX = 1
