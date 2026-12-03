@@ -92,7 +92,7 @@ CEED_QFUNCTION(build_mass_diff)(void *ctx, const CeedInt Q, const CeedScalar *co
   return CEED_ERROR_SUCCESS;
 }
 
-/// libCEED Q-function for applying a mass operator
+/// libCEED QFunction for applying a mass operator
 CEED_QFUNCTION(apply_mass)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   // in[0] solution values with shape [1, Q]
   // in[1] is quadrature data with shape [1 + dim*(dim+1)/2, Q]
