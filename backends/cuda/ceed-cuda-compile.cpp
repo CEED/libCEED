@@ -181,7 +181,7 @@ static int CeedGetLLVMCXX_Cuda(Ceed ceed, const char **cxx_out) {
 // Build array of JIT flags
 //------------------------------------------------------------------------------
 static inline int CeedJitGetOpts_NVRTC(Ceed ceed, const char ***opts, int *num_opts) {
-  int opts_count = 3;
+  int opts_count = 3 + (CeedDebugFlag(ceed) ? 1 : 0);
 
   // Standard options
   CeedCallBackend(CeedCalloc(opts_count, opts));
@@ -207,12 +207,13 @@ static inline int CeedJitGetOpts_NVRTC(Ceed ceed, const char ***opts, int *num_o
     CeedCallBackend(CeedStringAllocCopy(arch_arg.c_str(), (char **)&(*opts)[1]));
   }
   CeedCallBackend(CeedStringAllocCopy("-Dint32_t=int", (char **)&(*opts)[2]));
+  if (CeedDebugFlag(ceed)) CeedCallBackend(CeedStringAllocCopy("-G", (char **)&(*opts)[3]));
   *num_opts = opts_count;
   return CEED_ERROR_SUCCESS;
 }
 
 static inline int CeedJitGetOpts_NVCC(Ceed ceed, const char ***opts, int *num_opts) {
-  int opts_count = 2;
+  int opts_count = 2 + (CeedDebugFlag(ceed) ? 1 : 0);
 
   // Standard options
   CeedCallBackend(CeedCalloc(opts_count, opts));
@@ -237,6 +238,7 @@ static inline int CeedJitGetOpts_NVCC(Ceed ceed, const char ***opts, int *num_op
     CeedCallBackend(CeedStringAllocCopy(arch_arg.c_str(), (char **)&(*opts)[0]));
   }
   CeedCallBackend(CeedStringAllocCopy("-Dint32_t=int", (char **)&(*opts)[1]));
+  if (CeedDebugFlag(ceed)) CeedCallBackend(CeedStringAllocCopy("-G", (char **)&(*opts)[2]));
   *num_opts = opts_count;
   return CEED_ERROR_SUCCESS;
 }
