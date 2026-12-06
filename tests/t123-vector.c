@@ -25,19 +25,18 @@ int main(int argc, char **argv) {
   CeedVectorCreate(ceed, len, &x);
   // Loop to test both HOST and DEVICE, as needed
   for (CeedInt m = 0; m < num_test_mem_types; m++) {
-    // First check host, then check device
     CeedMemType test_mem_type = m == 0 ? CEED_MEM_HOST : CEED_MEM_DEVICE;
+    CeedScalar  array[len];
 
     // Initialize array
-    CeedScalar array[len];
     for (CeedInt i = 0; i < len; i++) array[i] = 10 + i;
 
-    // Set the array, runs twice if mem_device chosen resulting in overwriting for the second test.
     CeedVectorSetArray(x, CEED_MEM_HOST, CEED_COPY_VALUES, array);
 
+    // Sync by getting writable access to target memory, invalidating other pointer
     {
       CeedScalar *array;
-      // Sync by getting writable access to target memory, invalidating other pointer
+
       CeedVectorGetArray(x, test_mem_type, &array);
       CeedVectorRestoreArray(x, &array);
     }

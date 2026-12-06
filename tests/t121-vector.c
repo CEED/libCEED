@@ -28,7 +28,6 @@ int main(int argc, char **argv) {
 
   // Loop to test both HOST and DEVICE, as needed
   for (CeedInt m = 0; m < num_test_mem_types; m++) {
-    // First check Host, then Device when syncing array.
     CeedMemType test_mem_type = m == 0 ? CEED_MEM_HOST : CEED_MEM_DEVICE;
 
     CeedScalar array[len];
@@ -37,9 +36,10 @@ int main(int argc, char **argv) {
     CeedVectorSetArray(x, CEED_MEM_HOST, CEED_COPY_VALUES, array);
     CeedVectorSetArray(y, CEED_MEM_HOST, CEED_COPY_VALUES, array);
 
+    // Sync by getting writable access to target memory, invalidating other pointer
     {
       CeedScalar *array;
-      // Sync by getting writable access to target memory, invalidating other pointer
+
       CeedVectorGetArray(y, test_mem_type, &array);
       CeedVectorRestoreArray(y, &array);
     }
