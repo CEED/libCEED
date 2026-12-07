@@ -67,13 +67,13 @@ inline __device__ void ContractCutlass(const CeedInt num_cols, const CeedInt add
       // Tail of the last K tile is zero filled
       for (CeedInt i = threadIdx.x; i < M * BK; i += blockDim.x) {
         if constexpr (TRANSPOSE) {
-          s_A[i] = k_0 + i / M < K ? d_A[k_0 * M + i] : 0.0;
+          s_A[i] = k_0 + i / M < K ? d_A[k_0 * M + i] : (CeedScalar)0.0;
         } else {
-          s_A[(i / BK) * BKS + i % BK] = k_0 + i % BK < K ? d_A[(i / BK) * K + k_0 + i % BK] : 0.0;
+          s_A[(i / BK) * BKS + i % BK] = k_0 + i % BK < K ? d_A[(i / BK) * K + k_0 + i % BK] : (CeedScalar)0.0;
         }
       }
       for (CeedInt i = threadIdx.x; i < BN * BK; i += blockDim.x) {
-        s_U[(i / BK) * BKS + i % BK] = (i / BK < num_block_cols && k_0 + i % BK < K) ? d_U_block[(i / BK) * K + k_0 + i % BK] : 0.0;
+        s_U[(i / BK) * BKS + i % BK] = (i / BK < num_block_cols && k_0 + i % BK < K) ? d_U_block[(i / BK) * K + k_0 + i % BK] : (CeedScalar)0.0;
       }
       __syncthreads();
       cute::gemm(tiled_mma, s_A_thread, s_U_thread, r_V);
