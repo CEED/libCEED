@@ -5,7 +5,7 @@
 //
 // This file is part of CEED:  http://github.com/ceed
 
-// Note: intentionally testing strange spacing in include's
+// Note: intentionally testing strange spacing in includes
 // clang-format off
 // Note - ceed/types.h should be used over ceed.h
 #include <ceed.h>
@@ -40,8 +40,15 @@ CEED_QFUNCTION(setup)(void *ctx, const CeedInt Q, const CeedScalar *const *in, C
 CEED_QFUNCTION(mass)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   const CeedScalar *q_data = in[0], *u = in[1];
   CeedScalar       *v = out[0];
+
+#ifdef CEED_SCALAR_IS_FP32
+  CeedScalar sqrt2 = sqrtf(1.0 * SCALE_TWO);
+#else
+  CeedScalar sqrt2 = sqrt(1.0 * SCALE_TWO);
+#endif
+
   for (CeedInt i = 0; i < Q; i++) {
-    v[i] = q_data[i] * COMPILER_DEFINED_SCALE * (times_two(u[i]) + times_three(u[i])) * sqrt(1.0 * SCALE_TWO);
+    v[i] = q_data[i] * COMPILER_DEFINED_SCALE * (times_two(u[i]) + times_three(u[i])) * sqrt2;
   }
   return CEED_ERROR_SUCCESS;
 }
