@@ -42,7 +42,7 @@ extern "C" int CeedQFunctionBuildKernel_Hip_ref(CeedQFunction qf) {
 
   // Build strings for final kernel
   string        qfunction_name(data->qfunction_name);
-  string        kernel_name = "CeedKernelHipRefQFunction_" + qfunction_name;
+  string        kernel_name = "CeedQFunction_" + qfunction_name + "_Hip_Ref";
   ostringstream code;
 
   // Definitions
@@ -110,8 +110,7 @@ extern "C" int CeedQFunctionBuildKernel_Hip_ref(CeedQFunction qf) {
   code << "}\n";
 
   // Compile kernel
-  CeedCallBackend(CeedCompile_Hip(ceed, code.str().c_str(), (std::string("qfunction_") + qfunction_name).c_str(), &data->module, 1, "BLOCK_SIZE",
-                                  ceed_Hip->opt_block_size));
+  CeedCallBackend(CeedCompile_Hip(ceed, code.str().c_str(), kernel_name.c_str(), &data->module, 1, "BLOCK_SIZE", ceed_Hip->opt_block_size));
   CeedCallBackend(CeedGetKernel_Hip(ceed, data->module, kernel_name.c_str(), &data->QFunction));
   CeedCallBackend(CeedDestroy(&ceed));
   return CEED_ERROR_SUCCESS;
