@@ -12,8 +12,11 @@
 #include <ceed/backend.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cinttypes>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <memory>
 #include <mutex>
 #include <random>
@@ -32,19 +35,63 @@ namespace internal {
 
 // State for the in-memory cache
 struct JitCacheState {
-  std::mutex                                                                mutex;
-  std::default_random_engine                                                random_generator;
-  std::uniform_int_distribution<std::size_t>                                random_distribution;
-  std::unordered_map<std::size_t, std::shared_ptr<const std::vector<char>>> binaries;
-  std::unordered_map<std::size_t, std::size_t>                              hot_to_disk;  // hash of source -> hash of preprocessed source
+  std::mutex                                                                  mutex;
+  std::unordered_map<std::uint64_t, std::shared_ptr<const std::vector<char>>> binaries;
+  std::unordered_map<std::uint64_t, std::uint64_t>                            hot_to_disk;  // hash of source -> hash of preprocessed source
 };
 
 // The state has static linkage, so it outlives any use of the binaries but gets cleaned up automatically at exit
-static inline JitCacheState &GetJitCacheState() {
-  static std::random_device r;
-  static JitCacheState      state = {{}, std::default_random_engine{r()}, std::uniform_int_distribution<std::size_t>(1000000000), {}, {}};
+CEED_VISIBILITY(hidden) inline JitCacheState &CeedGetJitCacheState() {
+  static JitCacheState state{};
   return state;
 }
+
+/**
+  @brief Get the thread ID of the current running thread, portably across threading implementations
+
+  @return A unique identifier for the current thread
+**/
+CEED_VISIBILITY(hidden) inline std::uint32_t CeedGetThreadId() {
+  // counter is initialized once, then id is computed atomically
+  // no promises about thread ordering, just that each new thread call will be unique
+  static std::atomic<std::uint32_t> counter{0};
+  // thread_local is like static, but for a single thread lifetime
+  thread_local const std::uint32_t id = counter.fetch_add(1, std::memory_order_relaxed);
+  return id;
+}
+
+/**
+  @brief Hash data using the 64-bit FNV-1a hash algorithm
+
+  @param[in] data Buffer of data (type agnostic)
+  @param[in] len  Size of buffer in bytes
+
+  @note This is needed because std::hash does not have to be deterministic (thanks C++)
+
+  @return Computed hash value
+**/
+inline std::uint64_t CeedHash(const void *data, std::size_t len) {
+  // FNV offset basis
+  std::uint64_t        hash  = 14695981039346656037ULL;
+  const unsigned char *bytes = static_cast<const unsigned char *>(data);
+  for (std::size_t i = 0; i < len; ++i) {
+    hash ^= static_cast<std::uint64_t>(bytes[i]);
+    // FNV prime
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+/**
+  @brief Hash string using the 64-bit FNV-1a hash algorithm
+
+  @param[in] string Buffer of data, stored in a string
+
+  @note This is needed because std::hash does not have to be deterministic (thanks C++)
+
+  @return Computed hash value
+**/
+inline std::uint64_t CeedHash(const std::string &string) { return CeedHash(string.data(), string.length()); }
 
 /**
   @brief Parse a cache filename
@@ -58,21 +105,19 @@ static inline JitCacheState &GetJitCacheState() {
 
   @ref Developer
 **/
-static int CeedJitCacheFileGetParts(const std::string &filename, std::size_t *hash, std::string *kernel, std::string *extension) {
+inline int CeedJitCacheFileGetParts(const std::string &filename, std::size_t *hash, std::string *kernel, std::string *extension) {
   // Filename has the format
-  // function_[hash]_[arch]_[kernel].[extension]
-  char   function_str[9], kernel_str[1024], extension_str[16];
-  size_t hash_local;
+  // [kernel].[hash].[extension]
+  char          kernel_str[1024], extension_str[16];
+  std::uint64_t hash_local;
 
   // sscanf to split into tokens:
-  // - string excluding '_', length <= 8 ("function")
   // - single char, uncaptured (underscore)
-  // - size_t value (hash)
-  // - single char, uncaptured (underscore)
-  // - string excluding '.', length <= 1024 (kernel name)
   // - single char, uncaptured (period)
-  // - string, length <= 10 (extension)
-  sscanf(filename.c_str(), "%8[^_]%*c%zu%*c%1023[^.]%*c%15s", function_str, &hash_local, kernel_str, extension_str);
+  // - std::uint64_t value, in hexadecimal (hash)
+  // - single char, uncaptured (period)
+  // - string, length <= 15 (extension)
+  sscanf(filename.c_str(), "%1023[^.]%*c%" SCNx64 "%*c%15s", kernel_str, &hash_local, extension_str);
   if (hash) *hash = hash_local;
   if (kernel) *kernel = std::string(kernel_str);
   if (extension) *extension = std::string(extension_str);
@@ -92,12 +137,12 @@ static int CeedJitCacheFileGetParts(const std::string &filename, std::size_t *ha
 
   @ref Developer
 **/
-static int CeedJitCacheGetPath(Ceed ceed, std::size_t hash, const std::string &kernel_name, const std::string &extension, std::string &path) {
+inline int CeedJitCacheGetPath(Ceed ceed, std::size_t hash, const std::string &kernel_name, const std::string &extension, std::string &path) {
   const char       *cache_dir;
   std::stringstream path_stream;
 
   CeedCall(CeedGetCacheDir(ceed, &cache_dir));
-  path_stream << cache_dir << "/function_" << hash << "_" << kernel_name << extension;
+  path_stream << cache_dir << "/" << kernel_name << "." << std::hex << std::setw(16) << std::setfill('0') << hash << extension;
   CeedCall(CeedRestoreCacheDir(ceed, &cache_dir));
   path = path_stream.str();
   return CEED_ERROR_SUCCESS;
@@ -118,10 +163,10 @@ static int CeedJitCacheGetPath(Ceed ceed, std::size_t hash, const std::string &k
 
   @ref Developer
 **/
-static int CeedJitCacheFindHot(Ceed ceed, const std::string &source, const std::vector<char> **binary, size_t *hash) {
+inline int CeedJitCacheFindHot(Ceed ceed, const std::string &source, const std::vector<char> **binary, size_t *hash) {
   // Find in the in-memory map based on the source (and compiler/options) alone
-  ceed::internal::JitCacheState &state          = ceed::internal::GetJitCacheState();
-  std::size_t                    local_hash     = std::hash<std::string>{}(source);
+  ceed::internal::JitCacheState &state          = ceed::internal::CeedGetJitCacheState();
+  std::uint64_t                  local_hash     = ceed::internal::CeedHash(source.c_str(), source.size());
   const auto                     found_location = state.hot_to_disk.find(local_hash);
 
   if (hash) *hash = local_hash;
@@ -148,11 +193,11 @@ static int CeedJitCacheFindHot(Ceed ceed, const std::string &source, const std::
 
   @ref Developer
 **/
-static int CeedJitCacheFind(Ceed ceed, std::size_t source_hash, const std::string &preprocessed_source, const std::string &kernel_name,
+inline int CeedJitCacheFind(Ceed ceed, std::size_t source_hash, const std::string &preprocessed_source, const std::string &kernel_name,
                             const std::string &extension, std::string &path, const std::vector<char> **binary) {
   // Check the disk cache
-  ceed::internal::JitCacheState &state = ceed::internal::GetJitCacheState();
-  std::size_t                    hash  = std::hash<std::string>{}(preprocessed_source);
+  ceed::internal::JitCacheState &state = ceed::internal::CeedGetJitCacheState();
+  std::uint64_t                  hash  = ceed::internal::CeedHash(preprocessed_source.c_str(), preprocessed_source.size());
   struct stat                    buffer;
 
   path.clear();
@@ -196,9 +241,9 @@ static int CeedJitCacheFind(Ceed ceed, std::size_t source_hash, const std::strin
 
   @ref Developer
 **/
-static int CeedJitCacheSet(Ceed ceed, std::size_t source_hash, const std::string &path, std::vector<char> &&binary) {
-  ceed::internal::JitCacheState &state = ceed::internal::GetJitCacheState();
-  std::size_t                    hash;
+inline int CeedJitCacheSet(Ceed ceed, std::size_t source_hash, const std::string &path, std::vector<char> &&binary) {
+  ceed::internal::JitCacheState &state = ceed::internal::CeedGetJitCacheState();
+  std::uint64_t                  hash;
   std::size_t                    last_slash = path.rfind('/');
   std::string                    filename   = last_slash == std::string::npos ? path : path.substr(last_slash + 1), extension, name;
 
@@ -211,24 +256,26 @@ static int CeedJitCacheSet(Ceed ceed, std::size_t source_hash, const std::string
 
     // Check within the lock to make sure only one thread writes
     if (!file_exists) {
-      const std::size_t build_id = state.random_distribution(state.random_generator);
-      std::string       filename_tmp;
-
+      std::stringstream filename_stream;
       {
-        const char *dir;
+        const char         *dir;
+        const pid_t         pid       = getpid();
+        const std::uint32_t thread_id = ceed::internal::CeedGetThreadId();
 
         CeedCallBackend(CeedGetCacheDir(ceed, &dir));
-        filename_tmp = std::string(dir) + "/.tmp_function_" + std::to_string(hash) + "_" + name + "_" + std::to_string(build_id) + "." + extension;
+        filename_stream << std::string(dir) << "/.tmp_" << name << '.' << std::hex << hash << '.' << pid << '.' << thread_id << '.' << extension;
         CeedCallBackend(CeedRestoreCacheDir(ceed, &dir));
       }
-      std::ofstream out_stream = is_binary ? std::ofstream(filename_tmp, std::ios::binary) : std::ofstream(filename_tmp);
+      const std::string filename_tmp = filename_stream.str();
+      std::ofstream     out_stream   = is_binary ? std::ofstream(filename_tmp, std::ios::binary) : std::ofstream(filename_tmp);
 
       out_stream.write(binary.data(), binary.size());
 
       // Atomically try to move to final location
       if (link(filename_tmp.c_str(), path.c_str()) < 0) {
         // EEXIST means another process beat us to it, so succeed silently
-        CeedCheck(errno == EEXIST, ceed, CEED_ERROR_BACKEND, "Failed to write '%s' to disk: %s", path.c_str(), strerror(errno));
+        CeedCheck(errno == EEXIST, ceed, CEED_ERROR_BACKEND, "Failed to rename '%s' to '%s' on disk: %s", filename_tmp.c_str(), path.c_str(),
+                  strerror(errno));
         errno = 0;
       }
 
