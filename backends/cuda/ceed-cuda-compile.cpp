@@ -403,7 +403,6 @@ static int CeedCompileCore_Cuda(Ceed ceed, const char *source, const char *name,
   if (!using_clang) {
     const char **opts;
     int          num_opts;
-    std::string  cache_dir, filename_ptx;
     std::string  extension;
 
 #if CUDA_VERSION >= 11010
