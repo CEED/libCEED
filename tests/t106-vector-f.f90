@@ -60,6 +60,7 @@
 ! LCOV_EXCL_STOP
           endif
         enddo
+        call ceedvectorrestorearrayread(xwrite,c,coffset,err)
 
         call ceedvectortakearray(xborrow,borrowmemtype,b,boffset,err)
         call ceedvectorrestorearray(xsource,b,boffset,err)
