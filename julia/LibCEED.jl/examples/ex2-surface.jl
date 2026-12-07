@@ -67,7 +67,7 @@ function run_ex2(; ceed_spec, dim, mesh_order, sol_order, num_qpts, prob_size, g
     # Apply a transformation to the mesh.
     exact_sa = transform_mesh_coords!(dim, mesh_size, mesh_coords)
 
-    # Create the Q-function that builds the diffusion operator (i.e. computes its
+    # Create the QFunction that builds the diffusion operator (i.e. computes its
     # quadrature data) and set its context data.
     if !gallery
         @interior_qf build_qfunc = (
@@ -106,7 +106,7 @@ function run_ex2(; ceed_spec, dim, mesh_order, sol_order, num_qpts, prob_size, g
     apply!(build_oper, mesh_coords, qdata)
     println(" done.")
 
-    # Create the Q-function that defines the action of the diffusion operator.
+    # Create the QFunction that defines the action of the diffusion operator.
     if !gallery
         @interior_qf apply_qfunc = (
             ceed,

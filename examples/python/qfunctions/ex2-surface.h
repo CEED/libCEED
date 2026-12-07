@@ -9,7 +9,7 @@
 #include <ceed/types.h>
 #include "ex-common.h"
 
-/// libCEED Q-function for building quadrature data for a diffusion operator
+/// libCEED QFunction for building quadrature data for a diffusion operator
 CEED_QFUNCTION(build_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   // in[0] is Jacobians with shape [dim, dim, Q]
   // in[1] is quadrature weights, size (Q)
@@ -78,7 +78,7 @@ CEED_QFUNCTION(build_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *
   return CEED_ERROR_SUCCESS;
 }
 
-/// libCEED Q-function for applying a diff operator
+/// libCEED QFunction for applying a diff operator
 CEED_QFUNCTION(apply_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   struct BuildContext *build_data = (struct BuildContext *)ctx;
   // in[0], out[0] solution gradients with shape [dim, 1, Q]

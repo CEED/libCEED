@@ -12,7 +12,7 @@ struct BuildContext {
   CeedInt dim, space_dim;
 };
 
-/// libCEED Q-function for building quadrature data for a diffusion operator
+/// libCEED QFunction for building quadrature data for a diffusion operator
 CEED_QFUNCTION(f_build_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   BuildContext *bc = (BuildContext *)ctx;
   // in[0] is Jacobians with shape [dim, nc=dim, Q]
@@ -79,7 +79,7 @@ CEED_QFUNCTION(f_build_diff)(void *ctx, const CeedInt Q, const CeedScalar *const
   return CEED_ERROR_SUCCESS;
 }
 
-/// libCEED Q-function for applying a diff operator
+/// libCEED QFunction for applying a diff operator
 CEED_QFUNCTION(f_apply_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   BuildContext *bc = (BuildContext *)ctx;
   // in[0], out[0] have shape [dim, nc=1, Q]

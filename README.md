@@ -10,9 +10,11 @@
 
 ## Summary and Purpose
 
+<!-- summary-inclusion -->
+
 libCEED provides fast algebra for element-based discretizations, designed for performance portability, run-time flexibility, and clean embedding in higher level libraries and applications.
 It offers a C99 interface as well as bindings for Fortran, Python, Julia, and Rust.
-While our focus is on high-order finite elements, the approach is mostly algebraic and thus applicable to other discretizations in factored form, as explained in the [user manual](https://libceed.org/en/latest/) and API implementation portion of the [documentation](https://libceed.org/en/latest/api/).
+While our focus is on high-order finite elements, the approach is mostly algebraic and thus applicable to other discretizations in factored form, as explained inAPI implementation portion of the [documentation](https://libceed.org/en/latest/api) and the [user manual](https://libceed.org/_/downloads/en/latest/pdf/).
 
 One of the challenges with high-order methods is that a global sparse matrix is no longer a good representation of a high-order linear operator, both with respect to the FLOPs needed for its evaluation, as well as the memory transfer needed for a matvec.
 Thus, high-order methods require a new "format" that still represents a linear (or more generally non-linear) operator, but not through a sparse matrix.
@@ -20,12 +22,14 @@ Thus, high-order methods require a new "format" that still represents a linear (
 The goal of libCEED is to propose such a format, as well as supporting implementations and data structures, that enable efficient operator evaluation on a variety of computational device types (CPUs, GPUs, etc.).
 This new operator description is based on algebraically [factored form](https://libceed.org/en/latest/libCEEDapi/#finite-element-operator-decomposition), which is easy to incorporate in a wide variety of applications, without significant refactoring of their own discretization infrastructure.
 
+<!-- summary-inclusion-end -->
+
 The repository is part of the [CEED software suite](http://ceed.exascaleproject.org/software/), a collection of software benchmarks, miniapps, libraries and APIs for efficient exascale discretizations based on high-order finite element and spectral element methods.
 See <http://github.com/ceed> for more information and source code availability.
 
-The CEED research is supported by the [Exascale Computing Project](https://exascaleproject.org/exascale-computing-project) (17-SC-20-SC), a collaborative effort of two U.S. Department of Energy organizations (Office of Science and the National Nuclear Security Administration) responsible for the planning and preparation of a [capable exascale ecosystem](https://exascaleproject.org/what-is-exascale), including software, applications, hardware, advanced system engineering and early testbed platforms, in support of the nation’s exascale computing imperative.
+The CEED research was supported by the [Exascale Computing Project](https://exascaleproject.org/exascale-computing-project) (17-SC-20-SC), a collaborative effort of two U.S. Department of Energy organizations (Office of Science and the National Nuclear Security Administration) responsible for the planning and preparation of a [capable exascale ecosystem](https://exascaleproject.org/what-is-exascale), including software, applications, hardware, advanced system engineering and early testbed platforms, in support of the nation’s exascale computing imperative.
 
-For more details on the CEED API see the [user manual](https://libceed.org/en/latest/).
+For more details on the CEED API see the [documentation](https://libceed.org/en/latest) and the [user manual](https://libceed.org/_/downloads/en/latest/pdf/).
 
 <!-- getting-started-inclusion -->
 
@@ -125,13 +129,13 @@ julia> ]
 pkg> add LibCEED
 ```
 
-See the [LibCEED.jl documentation](http://ceed.exascaleproject.org/libCEED-julia-docs/dev/) for more information.
+See the [LibCEED.jl documentation](http://ceed.exascaleproject.org/libCEED-julia-docs/dev) for more information.
 
 Rust users can include libCEED via `Cargo.toml`:
 
 ```toml
 [dependencies]
-libceed = "1.0.1"
+libceed = "1.1.2"
 ```
 
 See the [Cargo documentation](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-dependencies-from-git-repositories) for details.
@@ -154,44 +158,52 @@ $ make prove
 
 There are multiple supported backends, which can be selected at runtime in the examples:
 
-| CEED resource              | Backend                                                | Deterministic Capable |
-| :------------------------- | :----------------------------------------------------- | :-------------------- |
-| **CPU Native**             |                                                        |                       |
-| `/cpu/self/ref/serial`     | Serial reference implementation                        | Yes                   |
-| `/cpu/self/ref/blocked`    | Blocked reference implementation                       | Yes                   |
-| `/cpu/self/opt/serial`     | Serial optimized C implementation                      | Yes                   |
-| `/cpu/self/opt/blocked`    | Blocked optimized C implementation                     | Yes                   |
-| `/cpu/self/gen/serial`     | Optimized serial implementation using code generation  | Yes                   |
-| `/cpu/self/gen/blocked`    | Optimized blocked implementation using code generation | Yes                   |
-| **CPU Valgrind**           |                                                        |                       |
-| `/cpu/self/memcheck/*`     | Memcheck backends, undefined value checks              | Yes                   |
-| **CPU AVX Intrinsics**     |                                                        |                       |
-| `/cpu/self/avx/serial`     | Serial AVX implementation                              | Yes                   |
-| `/cpu/self/avx/blocked`    | Blocked AVX implementation                             | Yes                   |
-| **CPU ARM Intrinsics**     |                                                        |                       |
-| `/cpu/self/sve/serial`     | Serial ARM SVE implementation                          | Yes                   |
-| `/cpu/self/sve/blocked`    | Blocked ARM SVE implementation                         | Yes                   |
-| `/cpu/self/sme/serial`     | Serial ARM SME implementation                          | Yes                   |
-| `/cpu/self/sme/blocked`    | Blocked ARM SME implementation                         | Yes                   |
-| **CPU LIBXSMM**            |                                                        |                       |
-| `/cpu/self/xsmm/serial`    | Serial LIBXSMM implementation                          | Yes                   |
-| `/cpu/self/xsmm/blocked`   | Blocked LIBXSMM implementation                         | Yes                   |
-| **CUDA Native**            |                                                        |                       |
-| `/gpu/cuda/ref`            | Reference pure CUDA kernels                            | Yes                   |
-| `/gpu/cuda/shared`         | Optimized pure CUDA kernels using shared memory        | Yes                   |
-| `/gpu/cuda/gen`            | Optimized pure CUDA kernels using code generation      | No                    |
-| **HIP Native**             |                                                        |                       |
-| `/gpu/hip/ref`             | Reference pure HIP kernels                             | Yes                   |
-| `/gpu/hip/shared`          | Optimized pure HIP kernels using shared memory         | Yes                   |
-| `/gpu/hip/gen`             | Optimized pure HIP kernels using code generation       | No                    |
-| **SYCL Native**            |                                                        |                       |
-| `/gpu/sycl/ref`            | Reference pure SYCL kernels                            | Yes                   |
-| `/gpu/sycl/shared`         | Optimized pure SYCL kernels using shared memory        | Yes                   |
-| **MAGMA**                  |                                                        |                       |
-| `/gpu/cuda/magma`          | CUDA MAGMA kernels                                     | No                    |
-| `/gpu/cuda/magma/det`      | CUDA MAGMA kernels                                     | Yes                   |
-| `/gpu/hip/magma`           | HIP MAGMA kernels                                      | No                    |
-| `/gpu/hip/magma/det`       | HIP MAGMA kernels                                      | Yes                   |
+| CEED resource                | Backend                                                | Deterministic Capable |
+| :--------------------------- | :----------------------------------------------------- | :-------------------- |
+| **CPU Native**               |                                                        |                       |
+| `/cpu/self/ref/serial`       | Serial reference implementation                        | Yes                   |
+| `/cpu/self/ref/blocked`      | Blocked reference implementation                       | Yes                   |
+| `/cpu/self/opt/serial`       | Serial optimized C implementation                      | Yes                   |
+| `/cpu/self/opt/blocked`      | Blocked optimized C implementation                     | Yes                   |
+| `/cpu/self/gen/serial`       | Optimized serial implementation using code generation  | Yes                   |
+| `/cpu/self/gen/blocked`      | Optimized blocked implementation using code generation | Yes                   |
+| **CPU Valgrind**             |                                                        |                       |
+| `/cpu/self/memcheck/*`       | Memcheck backends, undefined value checks              | Yes                   |
+| **CPU AVX Intrinsics**       |                                                        |                       |
+| `/cpu/self/avx/serial`       | Serial AVX implementation                              | Yes                   |
+| `/cpu/self/avx/blocked`      | Blocked AVX implementation                             | Yes                   |
+| **CPU ARM Intrinsics**       |                                                        |                       |
+| `/cpu/self/sve/serial`       | Serial ARM SVE implementation                          | Yes                   |
+| `/cpu/self/sve/blocked`      | Blocked ARM SVE implementation                         | Yes                   |
+| `/cpu/self/sme/serial`       | Serial ARM SME implementation                          | Yes                   |
+| `/cpu/self/sme/blocked`      | Blocked ARM SME implementation                         | Yes                   |
+| **CPU LIBXSMM**              |                                                        |                       |
+| `/cpu/self/xsmm/serial`      | Serial LIBXSMM implementation                          | Yes                   |
+| `/cpu/self/xsmm/blocked`     | Blocked LIBXSMM implementation                         | Yes                   |
+| `/cpu/self/gen/xsmm/serial`  | Optimized serial implementation using code generation  | Yes                   |
+| `/cpu/self/gen/xsmm/blocked` | Optimized blocked implementation using code generation | Yes                   |
+| **CUDA Native**              |                                                        |                       |
+| `/gpu/cuda/ref`              | Reference pure CUDA kernels                            | Yes                   |
+| `/gpu/cuda/shared`           | Optimized pure CUDA kernels using shared memory        | Yes                   |
+| `/gpu/cuda/cublas`           | Uses cuBLAS GEMM for non-tensor basis operations       | No                    |
+| `/gpu/cuda/cublas/det`       | Uses cuBLAS GEMM for non-tensor basis operations       | Yes                   |
+| `/gpu/cuda/gen`              | Optimized pure CUDA kernels using code generation      | No                    |
+| **HIP Native**               |                                                        |                       |
+| `/gpu/hip/ref`               | Reference pure HIP kernels                             | Yes                   |
+| `/gpu/hip/shared`            | Optimized pure HIP kernels using shared memory         | Yes                   |
+| `/gpu/hip/hipblas`           | Uses hipBLAS GEMM for non-tensor basis operations      | No                    |
+| `/gpu/hip/hipblas/det`       | Uses hipBLAS GEMM for non-tensor basis operations      | Yes                   |
+| `/gpu/hip/gen`               | Optimized pure HIP kernels using code generation       | No                    |
+| **SYCL Native**              |                                                        |                       |
+| `/gpu/sycl/ref`              | Reference pure SYCL kernels                            | Yes                   |
+| `/gpu/sycl/shared`           | Optimized pure SYCL kernels using shared memory        | Yes                   |
+| **MAGMA**                    |                                                        |                       |
+| `/gpu/cuda/magma`            | CUDA MAGMA kernels                                     | No                    |
+| `/gpu/cuda/magma/det`        | CUDA MAGMA kernels                                     | Yes                   |
+| `/gpu/hip/magma`             | HIP MAGMA kernels                                      | No                    |
+| `/gpu/hip/magma/det`         | HIP MAGMA kernels                                      | Yes                   |
+| **CUTLASS**                  |                                                        |                       |
+| `/gpu/cuda/cutlass`          | CUDA CUTLASS CuTe GEMM kernels for non-tensor bases    | Yes                   |
 
 The `/cpu/self/*/serial` backends process one element at a time and are intended for meshes with a smaller number of high order elements.
 The `/cpu/self/*/blocked` backends process blocked batches of eight interlaced elements and are intended for meshes with higher numbers of elements.
@@ -203,7 +215,7 @@ The `/cpu/self/opt/*` backends are written in pure C and use partial e-vectors t
 The `/cpu/self/gen/*` backends use code generation to write a function to perform the action of the Operator and compile it at runtime.
 You can configure the compiler and optimization options at compile or runtime with the options `CEED_CPU_JIT_CXX` and `CEED_CPU_JIT_OPT`, respectively.
 
-The `/cpu/self/memcheck/*` backends rely upon the [Valgrind](https://valgrind.org/) Memcheck tool to help verify that user QFunctions have no undefined values.
+The `/cpu/self/memcheck/*` backends rely upon the [Valgrind](https://valgrind.org) Memcheck tool to help verify that user QFunctions have no undefined values.
 To use, run your code with Valgrind and the Memcheck backends, e.g. `valgrind ./build/ex1 -ceed /cpu/self/ref/memcheck`.
 A 'development' or 'debugging' version of Valgrind with headers is required to use this backend.
 This backend can be run in serial or blocked mode and defaults to running in the serial mode if `/cpu/self/memcheck` is selected at runtime.
@@ -217,13 +229,18 @@ The `/cpu/self/sme/*` backends use vector-length-agnostic ARM Scalable Matrix Ex
 These backends are built when the configured compiler and target can compile the required SME intrinsics and streaming/ZA attributes.
 
 The `/cpu/self/xsmm/*` backends rely upon the [LIBXSMM](https://github.com/libxsmm/libxsmm) package to provide vectorized CPU performance.
-The LIBXSMM version 2.0 or newer is required.
+The `/cpu/self/gen/xsmm/*` backends require LIBXSMM to be built as a shared library.
+The LIBXSMM version 2.0 or newer is required for all LIBXSMM based backends.
 
 The `/gpu/cuda/*` backends provide GPU performance strictly using CUDA.
+For tensor elements (quadrilaterals, hexahedra) with H1 tensor product bases or non-tensor bases of degree 2 or less, the `/gpu/cuda/gen` backend provides the best performance.
+For simplicial elements (triangles, tetrahedra) and/or H1 non-tensor, H(div), or H(curl) bases with polynomial degree of 3 or more, the `/gpu/cuda/cublas` backend provides the best performance.
 
 The `/gpu/hip/*` backends provide GPU performance strictly using HIP.
 They are based on the `/gpu/cuda/*` backends.
 ROCm version 4.2 or newer is required.
+For tensor elements (quadrilaterals, hexahedra) with H1 tensor product bases or non-tensor bases of degree 2 or less, the `/gpu/hip/gen` backend provides the best performance.
+For simplicial elements (triangles, tetrahedra) and/or H1 non-tensor, H(div), or H(curl) bases with polynomial degree of 3 or more, the `/gpu/hip/hipblas` backend provides the best performance.
 
 The `/gpu/hip/*` backends can also run on non-AMD GPUs (e.g., Intel) via [chipStar](https://github.com/CHIP-SPV/chipStar), which implements HIP on top of SPIR-V through Level Zero or OpenCL.
 To build against chipStar, set `HIP_DIR` to the chipStar install prefix (in place of `ROCM_DIR`); libCEED's Makefile detects chipStar by inspecting `hipconfig` and automatically enables the required code paths.
@@ -232,12 +249,18 @@ At runtime, chipStar's own environment variables (e.g., `CHIP_BE=level0` or `CHI
 The `/gpu/sycl/*` backends provide GPU performance strictly using SYCL.
 They are based on the `/gpu/cuda/*` and `/gpu/hip/*` backends.
 
-The `/gpu/*/magma/*` backends rely upon the [MAGMA](https://bitbucket.org/icl/magma) package.
+The `/gpu/*/magma/*` backends rely upon the [MAGMA](https://github.com/icl-utk-edu/magma) package.
 To enable the MAGMA backends, the environment variable `MAGMA_DIR` must point to the top-level MAGMA directory, with the MAGMA library located in `$(MAGMA_DIR)/lib/`.
 By default, `MAGMA_DIR` is set to `../magma`; to build the MAGMA backends with a MAGMA installation located elsewhere, create a link to `magma/` in libCEED's parent directory, or set `MAGMA_DIR` to the proper location.
 MAGMA version 2.5.0 or newer is required.
 Currently, each MAGMA library installation is only built for either CUDA or HIP.
 The corresponding set of libCEED backends (`/gpu/cuda/magma/*` or `/gpu/hip/magma/*`) will automatically be built for the version of the MAGMA library found in `MAGMA_DIR`.
+
+The `/gpu/cuda/cutlass` backend relies upon the header-only [CUTLASS](https://github.com/NVIDIA/cutlass) library, which is not included with a basic CUDA install.
+It applies non-tensor bases with CuTe GEMM kernels, which are JiT compiled for each basis, and delegates all other operations to `/gpu/cuda/shared`.
+To enable the CUTLASS backend, the environment variable `CUTLASS_DIR` must point to the top-level CUTLASS directory, with the CUTLASS headers located in `$(CUTLASS_DIR)/include/`.
+By default, `CUTLASS_DIR` is set to `../cutlass`; to build the CUTLASS backend with a CUTLASS installation located elsewhere, create a link to `cutlass/` in libCEED's parent directory, or set `CUTLASS_DIR` to the proper location.
+The CUTLASS headers are read by the JiT compiler at runtime, so they must remain in `$(CUTLASS_DIR)/include/` after libCEED is built.
 
 Users can specify a device for all CUDA, HIP, and MAGMA backends through adding `:device_id=#` after the resource name.
 For example:
@@ -475,10 +498,10 @@ To cite the user manual:
     Wright III, James
   },
   title        = {{libCEED} User Manual},
-  month        = oct,
+  month        = nov,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {1.0.1},
+  version      = {1.1.2},
   doi          = {10.5281/zenodo.4302736}
 }
 ```

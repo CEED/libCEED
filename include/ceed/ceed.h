@@ -151,8 +151,8 @@ CEED_EXTERN int CeedErrorExit(Ceed ceed, const char *filename, int line_no, cons
 /// libCEED library version numbering
 /// @ingroup Ceed
 #define CEED_VERSION_MAJOR 1
-#define CEED_VERSION_MINOR 0
-#define CEED_VERSION_PATCH 1
+#define CEED_VERSION_MINOR 1
+#define CEED_VERSION_PATCH 2
 #define CEED_VERSION_RELEASE false
 
 /// Compile-time check that the the current library version is at least as recent as the specified version.
@@ -570,7 +570,7 @@ static inline CeedInt CeedIntPow(CeedInt base, CeedInt power) {
   while (power) {
     if (power & 1) result *= base;
     power >>= 1;
-    base *= base;
+    if (power) base *= base;
   }
   return result;
 }

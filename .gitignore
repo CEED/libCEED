@@ -24,6 +24,7 @@ config.mk
 *.gcno
 *.gcda
 *.gcov
+*.info
 
 # Debugging
 vgcore*

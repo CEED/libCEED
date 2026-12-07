@@ -184,7 +184,7 @@ int main(int argc, char **argv) {
   PetscCall(DMLocalToGlobal(dm, rhs_loc, ADD_VALUES, rhs));
   CeedVectorDestroy(&rhs_ceed);
 
-  // Create the error Q-function
+  // Create the error QFunction
   CeedQFunctionCreateInterior(ceed, 1, bp_options[bp_choice].error, bp_options[bp_choice].error_loc, &qf_error);
   CeedQFunctionAddInput(qf_error, "u", num_comp_u, CEED_EVAL_INTERP);
   CeedQFunctionAddInput(qf_error, "true_soln", num_comp_u, CEED_EVAL_NONE);

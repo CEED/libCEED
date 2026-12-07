@@ -2,7 +2,7 @@
 
 Describe the purpose of the PR here.
 
-**Closes**: #ISSUE_NUMBER
+**Linked Issues**: Closes #ISSUE_NUMBER
 
 **LLM/GenAI Disclosure**:
 

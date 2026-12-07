@@ -20,7 +20,7 @@ Base.show(io::IO, ::MIME"text/plain", op::Operator) = ceed_show(io, op, C.CeedOp
 """
     Operator(ceed::Ceed; qf, dqf=QFunctionNone(), dqfT=QFunctionNone(), fields)
 
-Creates a libCEED `CeedOperator` object using the given Q-function `qf`, and optionally its
+Creates a libCEED `CeedOperator` object using the given QFunction `qf`, and optionally its
 derivative and derivative transpose.
 
 An array of fields must be provided, where each element of the array is a tuple containing

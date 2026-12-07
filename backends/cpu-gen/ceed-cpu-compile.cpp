@@ -11,7 +11,7 @@
 #include <ceed.h>
 #include <ceed/backend.h>
 #include <ceed/jit-tools.h>
-#include <ceed/gen-system.hpp>
+#include <ceed/jit-system.hpp>
 #include <dlfcn.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -29,11 +29,8 @@
 #include <dirent.h>
 #include <unistd.h>
 
-#define CEED_QUOTE(name) #name
-#define CEED_STRINGIFY(macro) CEED_QUOTE(macro)
 const char *CeedJitCxxDefault = CEED_STRINGIFY(CEED_CPU_JIT_CXX);
-#undef CEED_QUOTE
-#undef CEED_STRINGIFY
+const char *CeedJitLinkArgs   = CEED_STRINGIFY(CEED_CPU_LINK_ARGS);
 
 //------------------------------------------------------------------------------
 // Build array of JIT flags
@@ -203,11 +200,13 @@ static inline int CeedCompileCore_Cpu(Ceed ceed, const char *source, const char 
       closedir(dp);
     }
     CeedCallBackend(CeedRestoreRustSourceRoots(ceed, &rust_source_roots));
+    // Add any compiler added link args
+    link_args_stream << " " << CeedJitLinkArgs;
     link_args = link_args_stream.str();
   }
 
   // Encode options into source
-  code << "\n\n";
+  code << "\n";
   code << "const static char *__ceed_compile_options[] = {\n";
   code << "  \"" << cxx << "\",\n";
   code << "  \"-shared\",\n";

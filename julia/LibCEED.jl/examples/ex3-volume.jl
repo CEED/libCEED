@@ -74,7 +74,7 @@ function run_ex3(; ceed_spec, dim, mesh_order, sol_order, num_qpts, prob_size)
     # Apply a transformation to the mesh.
     exact_vol = transform_mesh_coords!(dim, mesh_size, mesh_coords)
 
-    #Create the Q-function that builds the mass+diffusion operator ( i.e it computes the quadrature data) and set its context data.
+    #Create the QFunction that builds the mass+diffusion operator ( i.e it computes the quadrature data) and set its context data.
     @interior_qf build_qfunc = (
         ceed,
         dim=dim,
@@ -119,7 +119,7 @@ function run_ex3(; ceed_spec, dim, mesh_order, sol_order, num_qpts, prob_size)
     apply!(build_oper, mesh_coords, qdata)
     println(" done.")
 
-    # Create the Q-function that defines the action of the mass+diffusion operator.
+    # Create the QFunction that defines the action of the mass+diffusion operator.
     @interior_qf apply_qfunc = (
         ceed,
         dim=dim,

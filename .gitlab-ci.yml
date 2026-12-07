@@ -22,9 +22,8 @@ noether-asan:
     # Environment
     #    Note: COVERAGE=0 is needed when using ASAN
     - export COVERAGE=0 CC=gcc CXX=g++ FC=gfortran
-    - export CEED_JIT_ERROR_ON_FAILURE=1
-    - export CEED_CACHE_BASE_DIR=$PWD/temp
-    - export NPROC_POOL=8
+    - export CEED_JIT_ERROR_ON_FAILURE=1 CEED_CACHE_BASE_DIR=$PWD/temp
+    - export NPROC_POOL=8 NPROC_CPU=$(nproc) NPROC_GPU=$(($(nproc)<8?$(nproc):8))
     - echo "-------------- nproc ---------------" && NPROC_CPU=$(nproc) && NPROC_GPU=$(($(nproc)<8?$(nproc):8)) && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
     - echo "-------------- CC ------------------" && $CC --version
     - echo "-------------- CXX -----------------" && $CXX --version
@@ -72,18 +71,17 @@ noether-cpu:
   before_script:
     # Environment
     - export COVERAGE=1 CC=gcc CXX=g++ FC=gfortran GCOV=gcov
-    - export CEED_JIT_ERROR_ON_FAILURE=1
-    - export CEED_CACHE_BASE_DIR=$PWD/temp
-    - export NPROC_POOL=8
-    - echo "-------------- nproc ---------------" && NPROC_CPU=$(nproc) && NPROC_GPU=$(($(nproc)<8?$(nproc):8)) && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
+    - export CEED_JIT_ERROR_ON_FAILURE=1 CEED_CACHE_BASE_DIR=$PWD/temp
+    - export NPROC_POOL=8 NPROC_CPU=$(nproc) NPROC_GPU=$(($(nproc)<8?$(nproc):8))
+    - echo "-------------- nproc ---------------" && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
     - echo "-------------- CC ------------------" && $CC --version
     - echo "-------------- CXX -----------------" && $CXX --version
     - echo "-------------- FC ------------------" && $FC --version
     - echo "-------------- GCOV ----------------" && $GCOV --version
     - echo "GCOV=$GCOV" > job.env
     # Libraries for backends
-    # -- LIBXSMM 25 May 2026
-    - cd .. && export XSMM_HASH=5ce29626ddad947f0d5c433ce78c58ff64dfbbdb && { [[ -d libxsmm-$XSMM_HASH ]] || { curl -L https://github.com/libxsmm/libxsmm/archive/$XSMM_HASH.tar.gz -o xsmm.tar.gz && tar zvxf xsmm.tar.gz && rm xsmm.tar.gz && make -C libxsmm-$XSMM_HASH -j$(nproc); }; } && export XSMM_DIR=$PWD/libxsmm-$XSMM_HASH && cd libCEED
+    # -- LIBXSMM 8 Nov 2026
+    - cd .. && export XSMM_HASH=40d02f69c21ebe661d3dbbc7f916c4a86a840444 && { [[ -d libxsmm-$XSMM_HASH ]] || { curl -L https://github.com/libxsmm/libxsmm/archive/$XSMM_HASH.tar.gz -o xsmm.tar.gz && tar zvxf xsmm.tar.gz && rm xsmm.tar.gz && make -C libxsmm-$XSMM_HASH -j$(nproc); }; } && export XSMM_DIR=$PWD/libxsmm-$XSMM_HASH && cd libCEED
     - echo "-------------- LIBXSMM -------------" && basename $XSMM_DIR
   script:
     - rm -f .SUCCESS
@@ -120,19 +118,14 @@ noether-cpu:
     - export DEAL_II_ROOT_DIR=/projects/dealii DEAL_II_DIR=/projects/dealii/install
     - echo "-------------- deal.II -------------" && git -C $DEAL_II_ROOT_DIR -c safe.directory=$DEAL_II_ROOT_DIR describe --always
     - make -k -j$NPROC_CPU BACKENDS="$BACKENDS_CPU" JUNIT_BATCH="cpu" junit search=dealii DEAL_II_DIR=$DEAL_II_DIR
-    # Report status
+    # Coverage
+    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+    # Load the virtual environment with codecovcli
+    - source /projects/.venv_libceed_ci/bin/activate
+    - export GIT_BRANCH=$CI_COMMIT_REF_NAME
+    - export CODECOV_NAME=$CI_JOB_NAME
+    - codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
     - touch .SUCCESS
-  after_script:
-    - |
-      if [ -f .SUCCESS ]; then
-        source job.env;
-        lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
-        # Load the virtual environment with codecovcli
-        source /projects/.venv_libceed_ci/bin/activate
-        export GIT_BRANCH=$CI_COMMIT_REF_NAME
-        export CODECOV_NAME=$CI_JOB_NAME
-        codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
-      fi
   artifacts:
     paths:
       - build/*.junit
@@ -152,18 +145,17 @@ noether-cpu-static:
   before_script:
     # Environment
     - export COVERAGE=1 CC=gcc CXX=g++ FC=gfortran GCOV=gcov
-    - export CEED_JIT_ERROR_ON_FAILURE=1
-    - export CEED_CACHE_BASE_DIR=$PWD/temp
-    - export NPROC_POOL=8
-    - echo "-------------- nproc ---------------" && NPROC_CPU=$(nproc) && NPROC_GPU=$(($(nproc)<8?$(nproc):8)) && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
+    - export CEED_JIT_ERROR_ON_FAILURE=1 CEED_CACHE_BASE_DIR=$PWD/temp
+    - export NPROC_POOL=8 NPROC_CPU=$(nproc) NPROC_GPU=$(($(nproc)<8?$(nproc):8))
+    - echo "-------------- nproc ---------------" && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
     - echo "-------------- CC ------------------" && $CC --version
     - echo "-------------- CXX -----------------" && $CXX --version
     - echo "-------------- FC ------------------" && $FC --version
     - echo "-------------- GCOV ----------------" && $GCOV --version
     - echo "GCOV=$GCOV" > job.env
     # Libraries for backends
-    # -- LIBXSMM 25 May 2026
-    - cd .. && export XSMM_HASH=5ce29626ddad947f0d5c433ce78c58ff64dfbbdb && { [[ -d libxsmm-$XSMM_HASH ]] || { curl -L https://github.com/libxsmm/libxsmm/archive/$XSMM_HASH.tar.gz -o xsmm.tar.gz && tar zvxf xsmm.tar.gz && rm xsmm.tar.gz && make -C libxsmm-$XSMM_HASH -j$(nproc); }; } && export XSMM_DIR=$PWD/libxsmm-$XSMM_HASH && cd libCEED
+    # -- LIBXSMM 8 Nov 2026
+    - cd .. && export XSMM_HASH=40d02f69c21ebe661d3dbbc7f916c4a86a840444 && { [[ -d libxsmm-$XSMM_HASH ]] || { curl -L https://github.com/libxsmm/libxsmm/archive/$XSMM_HASH.tar.gz -o xsmm.tar.gz && tar zvxf xsmm.tar.gz && rm xsmm.tar.gz && make -C libxsmm-$XSMM_HASH -j$(nproc); }; } && export XSMM_DIR=$PWD/libxsmm-$XSMM_HASH && cd libCEED
     - echo "-------------- LIBXSMM -------------" && basename $XSMM_DIR
   script:
     - rm -f .SUCCESS
@@ -192,18 +184,14 @@ noether-cpu-static:
     - make -k -j$((NPROC_CPU / NPROC_POOL)) BACKENDS="$BACKENDS_CPU" JUNIT_BATCH="cpu-static" junit search=mfem
     # -- deal.II 8bd5c262f13e15793aa206b6eed8774a9b25ce11
     # TODO: Figure out how to use pkgconfig correctly in CMake
+    # Coverage
+    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+    # Load the virtual environment with codecovcli
+    - source /projects/.venv_libceed_ci/bin/activate
+    - export GIT_BRANCH=$CI_COMMIT_REF_NAME
+    - export CODECOV_NAME=$CI_JOB_NAME
+    - codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
     - touch .SUCCESS
-  after_script:
-    - |
-      if [ -f .SUCCESS ]; then
-        source job.env;
-        lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
-        # Load the virtual environment with codecovcli
-        source /projects/.venv_libceed_ci/bin/activate
-        export GIT_BRANCH=$CI_COMMIT_REF_NAME
-        export CODECOV_NAME=$CI_JOB_NAME
-        codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
-      fi
   artifacts:
     paths:
       - build/*.junit
@@ -256,10 +244,9 @@ noether-rust-qfunctions:
   before_script:
     # Environment
     - export COVERAGE=1 CC=gcc-14 CXX=g++-14 FC=gfortran-14 NVCC=nvcc GCOV=gcov-14 CEED_CUDA_USE_CLANG=1 CEED_CLANG_CUDA_CXX=clang++-22
-    - export CEED_JIT_ERROR_ON_FAILURE=1
-    - export CEED_CACHE_BASE_DIR=$PWD/temp
-    - export NPROC_POOL=1
-    - echo "-------------- nproc ---------------" && NPROC_CPU=$(nproc) && NPROC_GPU=$(($(nproc)<8?$(nproc):8)) && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
+    - export CEED_JIT_ERROR_ON_FAILURE=1 CEED_CACHE_BASE_DIR=$PWD/temp
+    - export NPROC_POOL=4 NPROC_CPU=$(nproc) NPROC_GPU=$(($(nproc)<8?$(nproc):8))
+    - echo "-------------- nproc ---------------" && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
     - echo "-------------- CC ------------------" && $CC --version
     - echo "-------------- CXX -----------------" && $CXX --version
     - echo "-------------- FC ------------------" && $FC --version
@@ -274,8 +261,8 @@ noether-rust-qfunctions:
     - rustup component add rust-src --toolchain nightly
     - rustup component add llvm-tools --toolchain nightly
     # libCEED
-    - export COVERAGE=1 CC=gcc-14 CXX=g++-14 FC=gfortran-14 NVCC=nvcc GCOV=gcov-14 CEED_CUDA_USE_CLANG=1 CEED_CLANG_CUDA_CXX=clang++-22
-    - make configure OPT='-g -O0 -fno-inline -march=native -ffp-contract=fast' CUDA_DIR=/usr/local/cuda-12.9
+    - export COVERAGE=1 CC=gcc-14 CXX=g++-14 FC=gfortran-14 NVCC=nvcc GCOV=gcov-14 CEED_CUDA_USE_CLANG=1 CEED_CLANG_CUDA_CXX=clang-22
+    - make configure OPT='-g -O0 -fno-inline -march=native -ffp-contract=fast' CUDA_DIR=/usr/local/cuda-13
     - echo "-------------- libCEED -------------" && make info
     - make clean
     - make -k -j$NPROC_CPU -l$NPROC_CPU
@@ -284,21 +271,20 @@ noether-rust-qfunctions:
     #    Note: PETSC_DIR is set by default in GitLab runner env, unsetting to isolate core tests
     - export PETSC_DIR= PETSC_ARCH=
     - make -k -j$((NPROC_GPU / NPROC_POOL)) JUNIT_BATCH="rust-qfunction" junit search=rustqfunction
+    - make clean-cache
     - export CEED_CUDA_CLANG_CXX=
+    # Need clang++ to resolve to clang++-22, since clang++-21 doesn't support CUDA 13
+    - export PATH=/usr/lib/llvm-22/bin:$PATH
     - make -k -j$((NPROC_GPU / NPROC_POOL)) JUNIT_BATCH="rust-qfunction" junit search=rustqfunction
+    # Coverage
+    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+    # Load the virtual environment with codecovcli
+    - source /projects/.venv_libceed_ci/bin/activate
+    - export GIT_BRANCH=$CI_COMMIT_REF_NAME
+    - export CODECOV_NAME=$CI_JOB_NAME
+    - codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
     # Report status
     - touch .SUCCESS
-  after_script:
-    - |
-      if [ -f .SUCCESS ]; then
-        source job.env;
-        lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
-        # Load the virtual environment with codecovcli
-        source /projects/.venv_libceed_ci/bin/activate
-        export GIT_BRANCH=$CI_COMMIT_REF_NAME
-        export CODECOV_NAME=$CI_JOB_NAME
-        codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
-      fi
   artifacts:
     paths:
       - build/*.junit
@@ -317,10 +303,9 @@ noether-cuda:
   before_script:
     # Environment
     - export COVERAGE=1 CC=gcc-14 CXX=g++-14 FC=gfortran-14 NVCC=nvcc GCOV=gcov-14
-    - export CEED_JIT_ERROR_ON_FAILURE=1
-    - export CEED_CACHE_BASE_DIR=$PWD/temp
-    - export NPROC_POOL=4
-    - echo "-------------- nproc ---------------" && NPROC_CPU=$(nproc) && NPROC_GPU=$(($(nproc)<8?$(nproc):8)) && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
+    - export CEED_JIT_ERROR_ON_FAILURE=1 CEED_CACHE_BASE_DIR=$PWD/temp
+    - export NPROC_POOL=4 NPROC_CPU=$(nproc) NPROC_GPU=$(($(nproc)<8?$(nproc):8))
+    - echo "-------------- nproc ---------------" && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
     - echo "-------------- CC ------------------" && $CC --version
     - echo "-------------- CXX -----------------" && $CXX --version
     - echo "-------------- FC ------------------" && $FC --version
@@ -338,7 +323,7 @@ noether-cuda:
   script:
     - rm -f .SUCCESS
     # libCEED
-    - make configure OPT='-g -O0 -fno-inline -march=native -ffp-contract=fast' CUDA_DIR=/usr/local/cuda-13.2
+    - make configure OPT='-g -O0 -fno-inline -march=native -ffp-contract=fast' CUDA_DIR=/usr/local/cuda-13 CUTLASS_DIR=/projects/cutlass
     - echo "-------------- libCEED -------------" && make info
     - BACKENDS_GPU_FULL=$(make info-backends | grep -o '/gpu[^ ]*' | tr '\n' ' ')
     - echo "-------------- BACKENDS_GPU_FULL --------" && echo $BACKENDS_GPU_FULL
@@ -383,19 +368,15 @@ noether-cuda:
     # Clang-tidy
     - echo "-------------- clang-tidy ----------" && clang-tidy --version
     - TIDY_OPTS="-fix-errors -warnings-as-errors=" make -j$NPROC_CPU tidy
+    # Coverage
+    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+    # Load the virtual environment with codecovcli
+    - source /projects/.venv_libceed_ci/bin/activate
+    - export GIT_BRANCH=$CI_COMMIT_REF_NAME
+    - export CODECOV_NAME=$CI_JOB_NAME
+    - codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
     # Report status
     - touch .SUCCESS
-  after_script:
-    - |
-      if [ -f .SUCCESS ]; then
-        source job.env;
-        lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
-        # Load the virtual environment with codecovcli
-        source /projects/.venv_libceed_ci/bin/activate
-        export GIT_BRANCH=$CI_COMMIT_REF_NAME
-        export CODECOV_NAME=$CI_JOB_NAME
-        codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
-      fi
   artifacts:
     paths:
       - build/*.junit
@@ -454,19 +435,15 @@ noether-cuda:
 #    # Clang-tidy
 #    - echo "-------------- clang-tidy ----------" && clang-tidy --version
 #    - TIDY_OPTS="-fix-errors -warnings-as-errors=" make -j$NPROC_CPU tidy
+#    # Coverage
+#    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+#    - # Load the virtual environment with codecovcli
+#    - source /projects/.venv_libceed_ci/bin/activate
+#    - export GIT_BRANCH=$CI_COMMIT_REF_NAME
+#    - export CODECOV_NAME=$CI_JOB_NAME
+#    - codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
 #    # Report status
 #    - touch .SUCCESS
-#  after_script:
-#    - |
-#      if [ -f .SUCCESS ]; then
-#        source job.env;
-#        lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
-#        # Load the virtual environment with codecovcli
-#        source /projects/.venv_libceed_ci/bin/activate
-#        export GIT_BRANCH=$CI_COMMIT_REF_NAME
-#        export CODECOV_NAME=$CI_JOB_NAME
-#        codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
-#      fi
 #  artifacts:
 #    paths:
 #      - build/*.junit
@@ -483,10 +460,9 @@ noether-rocm:
   before_script:
     # Environment
     - export COVERAGE=1 CC=gcc CXX=g++ FC=gfortran HIPCC=hipcc GCOV=gcov
-    - export CEED_CACHE_BASE_DIR=$PWD/temp
-    - export CEED_JIT_ERROR_ON_FAILURE=1
-    - export NPROC_POOL=4
-    - echo "-------------- nproc ---------------" && NPROC_CPU=$(nproc) && NPROC_GPU=$(($(nproc)<8?$(nproc):8)) && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
+    - export CEED_JIT_ERROR_ON_FAILURE=1 CEED_CACHE_BASE_DIR=$PWD/temp
+    - export NPROC_POOL=4 NPROC_CPU=$(nproc) NPROC_GPU=$(($(nproc)<8?$(nproc):8))
+    - echo "-------------- nproc ---------------" && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
     - echo "-------------- CC ------------------" && $CC --version
     - echo "-------------- CXX -----------------" && $CXX --version
     - echo "-------------- FC ------------------" && $FC --version
@@ -500,7 +476,8 @@ noether-rocm:
   script:
     - rm -f .SUCCESS
     # libCEED
-    - make configure ROCM_DIR=/opt/rocm-6.3.0 OPT='-g -O0 -fno-inline -march=native -ffp-contract=fast'
+    # Note: GCC 16 is too new for ROCm 6.3.0 Clang 18, so have to specify gcc install to be GCC 14
+    - make configure ROCM_DIR=/opt/rocm-6.3.0 OPT='-g -O0 -fno-inline -march=native -ffp-contract=fast' HIPCCFLAGS='$(filter-out $(OMP_SIMD_FLAG),$(OPT)) -fPIC -munsafe-fp-atomics --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/14'
     - BACKENDS_CPU=$(make info-backends-all | grep -o '/cpu[^ ]*' | tr '\n' ' ') && BACKENDS_GPU=$(make info-backends | grep -o '/gpu[^ ]*' | tr '\n' ' ')
     - echo "-------------- libCEED -------------" && make info
     - echo "-------------- BACKENDS_GPU --------" && echo $BACKENDS_GPU
@@ -524,11 +501,10 @@ noether-float:
   interruptible: true
   before_script:
     # Environment
-    - export COVERAGE=1 CC=gcc-14 CXX=g++-14 FC= NVCC=nvcc GCOV=gcov-14
-    - export CEED_CACHE_BASE_DIR=$PWD/temp
-    - export CEED_JIT_ERROR_ON_FAILURE=1
-    - export NPROC_POOL=8
-    - echo "-------------- nproc ---------------" && NPROC_CPU=$(nproc) && NPROC_GPU=$(($(nproc)<8?$(nproc):8)) && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
+    - export COVERAGE=1 CC=gcc-16 CXX=g++-16 FC= NVCC=nvcc GCOV=gcov-16
+    - export CEED_JIT_ERROR_ON_FAILURE=1 CEED_CACHE_BASE_DIR=$PWD/temp
+    - export NPROC_POOL=8 NPROC_CPU=$(nproc) NPROC_GPU=$(($(nproc)<8?$(nproc):8))
+    - echo "-------------- nproc ---------------" && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
     - echo "-------------- CC ------------------" && $CC --version
     - echo "-------------- CXX -----------------" && $CXX --version
     - echo "-------------- NVCC ----------------" && $NVCC --version
@@ -538,8 +514,8 @@ noether-float:
     # -- MAGMA from dev branch
     - echo "-------------- MAGMA ---------------"
     - export MAGMA_DIR=/projects/MAGMA && git -C $MAGMA_DIR -c safe.directory=$MAGMA_DIR describe
-    # -- LIBXSMM 25 May 2026
-    - cd .. && export XSMM_HASH=5ce29626ddad947f0d5c433ce78c58ff64dfbbdb && { [[ -d libxsmm-$XSMM_HASH ]] || { curl -L https://github.com/libxsmm/libxsmm/archive/$XSMM_HASH.tar.gz -o xsmm.tar.gz && tar zvxf xsmm.tar.gz && rm xsmm.tar.gz && make -C libxsmm-$XSMM_HASH -j$(nproc); }; } && export XSMM_DIR=$PWD/libxsmm-$XSMM_HASH && cd libCEED
+    # -- LIBXSMM 8 Nov 2026
+    - cd .. && export XSMM_HASH=40d02f69c21ebe661d3dbbc7f916c4a86a840444 && { [[ -d libxsmm-$XSMM_HASH ]] || { curl -L https://github.com/libxsmm/libxsmm/archive/$XSMM_HASH.tar.gz -o xsmm.tar.gz && tar zvxf xsmm.tar.gz && rm xsmm.tar.gz && make -C libxsmm-$XSMM_HASH -j$(nproc); }; } && export XSMM_DIR=$PWD/libxsmm-$XSMM_HASH && cd libCEED
     - echo "-------------- LIBXSMM -------------" && basename $XSMM_DIR
   script:
     - rm -f .SUCCESS
@@ -547,34 +523,38 @@ noether-float:
     # Change to single precision
     - sed -i 's/ceed-f64/ceed-f32/1' include/ceed/types.h
     # Build libCEED
-    - make configure OPT='-g -O0 -fno-inline -march=native -ffp-contract=fast' CUDA_DIR=/usr/local/cuda-13.2
+    - make configure OPT='-g -O0 -fno-inline -march=native -ffp-contract=fast' CUDA_DIR=/usr/local/cuda-13 CUTLASS_DIR=/projects/cutlass
     - BACKENDS_CPU=$(make info-backends-all | grep -o '/cpu[^ ]*' | tr '\n' ' ') && BACKENDS_GPU=$(make info-backends | grep -o '/gpu[^ ]*' | tr '\n' ' ')
     - echo "-------------- libCEED -------------" && make info
     - echo "-------------- BACKENDS_CPU --------" && echo $BACKENDS_CPU
     - echo "-------------- BACKENDS_GPU --------" && echo $BACKENDS_GPU
     - make clean
     - make -j$NPROC_CPU
+    - source /projects/.venv_libceed_ci/bin/activate
+    - export GIT_BRANCH=$CI_COMMIT_REF_NAME
+    # Load the virtual environment with codecovcli
     # -- libCEED only tests
     - echo "-------------- core tests ----------"
     - echo '[{"subject":"/","metrics":[{"name":"Transfer Size (KB)","value":"19.5","desiredSize":"smaller"},{"name":"Speed Index","value":0,"desiredSize":"smaller"},{"name":"Total Score","value":92,"desiredSize":"larger"},{"name":"Requests","value":4,"desiredSize":"smaller"}]}]' > performance.json
     #    Note: PETSC_DIR is set by default in GitLab runner env, unsetting to isolate core tests
     - export PETSC_DIR= PETSC_ARCH=
     - make -k -j$((NPROC_CPU / NPROC_POOL)) BACKENDS="$BACKENDS_CPU" JUNIT_BATCH="float-cpu" junit realsearch=%
+    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage-float-cpu.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+    - export CODECOV_NAME=$CI_JOB_NAME-cpu
+    - codecov-cli --verbose upload-coverage -f coverage-float-cpu.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
+    - rm coverage-float-cpu.info
+    # GPU float
+    - make clean
+    - make -j$NPROC_CPU
     - export NPROC_POOL=4
     - make -k -j$((NPROC_GPU / NPROC_POOL)) BACKENDS="$BACKENDS_GPU" JUNIT_BATCH="float-cuda" junit realsearch=%
+    # Coverage
+    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage-float-gpu.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+    - export CODECOV_NAME=$CI_JOB_NAME-gpu
+    - codecov-cli --verbose upload-coverage -f coverage-float-gpu.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
     # Report status
     - echo "SUCCESS" > .job_status
   after_script:
-    - |
-      if [ $(cat .job_status) == "SUCCESS" ]; then
-        source job.env;
-        lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
-        # Load the virtual environment with codecovcli
-        source /projects/.venv_libceed_ci/bin/activate
-        export GIT_BRANCH=$CI_COMMIT_REF_NAME
-        export CODECOV_NAME=$CI_JOB_NAME
-        codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
-      fi
     - sed -i 's/ceed-f32/ceed-f64/1' include/ceed/types.h
   artifacts:
     paths:

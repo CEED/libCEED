@@ -61,7 +61,7 @@ const OWN_POINTER = C.CEED_OWN_POINTER
 """
     EvalMode
 
-Evaluation mode used in the specification of input and output fields for Q-functions, e.g.
+Evaluation mode used in the specification of input and output fields for QFunctions, e.g.
 in [`@interior_qf`](@ref).
 
 One of:

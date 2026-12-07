@@ -1,29 +1,29 @@
-# Defining User Q-Functions
+# Defining User QFunctions
 
 An important feature of LibCEED.jl is the ability to define [user
-Q-functions](https://libceed.org/en/latest/libCEEDapi/#gallery-of-qfunctions)
-natively in Julia. These user Q-functions work with both the CPU and CUDA
+QFunctions](https://libceed.org/en/latest/libCEEDapi/#gallery-of-qfunctions)
+natively in Julia. These user QFunctions work with both the CPU and CUDA
 backends.
 
-User Q-functions describe the action of the $D$ operator at quadrature points
+User QFunctions describe the action of the $D$ operator at quadrature points
 (see [libCEED's theoretical
 framework](https://libceed.org/en/latest/libCEEDapi/#theoretical-framework)).
-Since the Q-functions are invoked at every quadrature point, efficiency is
+Since the QFunctions are invoked at every quadrature point, efficiency is
 very important.
 
-## Apply mass Q-function in C
+## Apply mass QFunction in C
 
-Before describing how to define user Q-functions in Julia, we will briefly given
-an example of a user Q-function defined in C. This is the "apply mass"
-Q-function from `ex1-volume.c`, which computes the action of the mass operator.
+Before describing how to define user QFunctions in Julia, we will briefly given
+an example of a user QFunction defined in C. This is the "apply mass"
+QFunction from `ex1-volume.c`, which computes the action of the mass operator.
 The mass operator on each element can be written as $B^\intercal D B$, where $B$
 is the basis operator, and $D$ represents multiplication by quadrature weights
 and geometric factors (i.e. the determinant of the mesh transformation Jacobian
-at each qudarture point). It is the action of $D$ that the Q-function must
-implement. The C source of the Q-function is:
+at each qudarture point). It is the action of $D$ that the QFunction must
+implement. The C source of the QFunction is:
 
 ```c
-/// libCEED Q-function for applying a mass operator
+/// libCEED QFunction for applying a mass operator
 CEED_QFUNCTION(f_apply_mass)(void *ctx, const CeedInt Q,
                              const CeedScalar *const *in,
                              CeedScalar *const *out) {
@@ -38,7 +38,7 @@ CEED_QFUNCTION(f_apply_mass)(void *ctx, const CeedInt Q,
 }
 ```
 
-From this example, we see that a user Q-function is a C callback that takes a
+From this example, we see that a user QFunction is a C callback that takes a
 "data context" pointer, a number of quadrature points, and two arrays of arrays,
 one for inputs, and one for outputs.
 
@@ -46,7 +46,7 @@ In this example, the first input array is `u`, which is the value of the trial
 function evaluated at each quadrature point. The second input array is `qdata`,
 which contains the precomputed geometric factors. There is only one output
 array, `v`, which will store the pointwise product of `u` and `data`. Given the
-definition of this Q-function, the `CeedQFunction` object is created by
+definition of this QFunction, the `CeedQFunction` object is created by
 ```c
 CeedQFunctionCreateInterior(ceed, 1, f_apply_mass, f_apply_mass_loc, &apply_qfunc);
 CeedQFunctionAddInput(apply_qfunc, "u", 1, CEED_EVAL_INTERP);
@@ -59,11 +59,11 @@ nodal points to quadrature points, and `CEED_EVAL_NONE` indicates that the
 `qdata` is already precomputed at quadrature points, and no interpolation is
 requried.
 
-## Apply mass Q-function in Julia
+## Apply mass QFunction in Julia
 
-We now replicate this Q-function in Julia. The main way of defining user
-Q-functions in Julia is using the [`@interior_qf`](@ref) macro. The above C code
-(both the definition of the Q-function, its creation, and adding the inputs and
+We now replicate this QFunction in Julia. The main way of defining user
+QFunctions in Julia is using the [`@interior_qf`](@ref) macro. The above C code
+(both the definition of the QFunction, its creation, and adding the inputs and
 outputs) is analogous to the following Julia code:
 
 ```julia
@@ -77,9 +77,9 @@ outputs) is analogous to the following Julia code:
 )
 ```
 
-This creates a [`QFunction`](@ref) object named `apply_qfunc`. The Q-function is
+This creates a [`QFunction`](@ref) object named `apply_qfunc`. The QFunction is
 defined by the tuple on the right-hand side. `ceed` is the name of the
-[`Ceed`](@ref) object where the Q-function will be created, and the second
+[`Ceed`](@ref) object where the QFunction will be created, and the second
 argument, `Q`, is the name of that variable that will contain the number of
 quadrature points. The next three arguments are specifications of the input and
 output fields:
@@ -95,20 +95,20 @@ to whether the array is an input or output array. The third entry is the
 array. The first dimension is always equal to the number of quadrature points.
 In this case, all the arrays are simply vectors whose size is equal to the
 number of quadrature points, but in more sophisticated examples (e.g. the [apply
-diffusion Q-function](@ref applydiff)) these arrays could consists of vectors or
+diffusion QFunction](@ref applydiff)) these arrays could consists of vectors or
 matrices at each quadrature point. After providing all of the array
-specifications, the body of the Q-function is provided.
+specifications, the body of the QFunction is provided.
 
-## [Apply diffusion Q-function in Julia](@id applydiff)
+## [Apply diffusion QFunction in Julia](@id applydiff)
 
-For a more sophisticated example of a Q-function, we consider the "apply
-diffusion" Q-function, used in `ex2-surface`. This Q-function computes the
+For a more sophisticated example of a QFunction, we consider the "apply
+diffusion" QFunction, used in `ex2-surface`. This QFunction computes the
 action of the diffusion operator. When written in the form $B^\intercal D B$, in
 this case $B$ represents the basis gradient matrix, and $D$ represents
 multiplication by $w \det(J) J^{-\intercal} J^{-1}$, where $J$ is the mesh
 transformation Jacobian, and $w$ is the quadrature weight.
 
-This Q-function is implemented in Julia as follows:
+This QFunction is implemented in Julia as follows:
 ```julia
 @interior_qf apply_qfunc = (
     ceed, Q, dim=dim,
@@ -123,15 +123,15 @@ This Q-function is implemented in Julia as follows:
 )
 ```
 In contrast to the previous example, before the field specifications, this
-Q-function includes a _constant definition_ `dim=dim`. The
+QFunction includes a _constant definition_ `dim=dim`. The
 [`@interior_qf`](@ref) macro allows for any number of constant definitions,
-which make the specified values available within the body of the Q-function as
+which make the specified values available within the body of the QFunction as
 compile-time constants.
 
 In this example, `dim` is either 1, 2, or 3 according to the spatial dimension
-of the problem. When the user Q-function is defined, LibCEED.jl will JIT compile
-the body of the Q-function and make it available to libCEED as a C callback. In
-the body of this Q-function, `dim` will be available, and its value will be a
+of the problem. When the user QFunction is defined, LibCEED.jl will JIT compile
+the body of the QFunction and make it available to libCEED as a C callback. In
+the body of this QFunction, `dim` will be available, and its value will be a
 compile-time constant, allowing for (static) dispatch based on the value of
 `dim`, and eliminating branching.
 
@@ -160,7 +160,7 @@ remaining entries we infer by symmetry. These entries are stored using the
 provides some [utilities](Misc.md#LibCEED.getvoigt) for storing and extracting
 symmetric matrices stored in this fashion.
 
-After the field specifications, we have the body of the Q-function:
+After the field specifications, we have the body of the QFunction:
 ```julia
 @inbounds @simd for i=1:Q
     dXdxdXdxT = getvoigt(@view(qdata[i,:]), CeedDim(dim))
@@ -174,7 +174,7 @@ First, the matrix $w \det(J) J^{-\intercal} J^{-1}$ is stored in the variable
 convert from Voigt notation to a symmetric matrix, which returns a statically
 sized `SMatrix`. The version for the correct spatial dimension is selected using
 `CeedDim(dim)`, which allows for compile-time dispatch, since `dim` is a
-constant whose value is known as a constant when the Q-function is JIT compiled.
+constant whose value is known as a constant when the QFunction is JIT compiled.
 
 Then, the gradient of $u$ at the given quadrature point is loaded as a
 fixed-size `SVector`. The result is placed into the output array, where the
@@ -184,9 +184,9 @@ matrices (since their sizes are known statically).
 
 ## GPU Kernels
 
-If the `Ceed` resource uses a CUDA backend, then the user Q-functions defined
+If the `Ceed` resource uses a CUDA backend, then the user QFunctions defined
 using [`@interior_qf`](@ref) are automatically compiled as CUDA kernels using
 [`CUDA.jl`](https://github.com/JuliaGPU/CUDA.jl). Some Julia features are not
-available in GPU code (for example, dynamic dispatch), so if the Q-function is
+available in GPU code (for example, dynamic dispatch), so if the QFunction is
 intended to be run on the GPU, the user should take care when defining the body
-of the user Q-function.
+of the user QFunction.

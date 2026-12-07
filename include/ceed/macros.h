@@ -30,13 +30,8 @@
 
 /// This macro provides the appropriate assumption built-in for the compiler
 /// @ingroup Ceed
-#if defined(__clang__)
+#if defined(__clang_analyzer__)
 #define CEED_ASSUME(expr) __builtin_assume(expr)
-#elif defined(__GNUC__)
-#define CEED_ASSUME(expr) \
-  if (!(expr)) __builtin_unreachable()
-#elif defined(_MSC_VER)
-#define CEED_ASSUME(expr) __assume(expr)
 #else
 #define CEED_ASSUME(expr)
 #endif
@@ -78,3 +73,21 @@
   } while (0)
 
 #endif  // CEED_LIBRARY_DEFS_H
+
+/**
+  @brief Helper macro to enable `CEED_STRINGIFY`
+
+  @param[in] value Value to print as a string
+
+  @ref Developer
+**/
+#define CEED_QUOTE(value) #value
+
+/**
+  @brief Macro to expand @a macro and insert its value as a string
+
+  @param[in] macro Macro whose value to print as a string
+
+  @ref Developer
+**/
+#define CEED_STRINGIFY(macro) CEED_QUOTE(macro)

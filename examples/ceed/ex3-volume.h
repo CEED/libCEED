@@ -12,7 +12,7 @@ struct BuildContext {
   CeedInt dim, space_dim;
 };
 
-/// libCEED Q-function for building quadrature data for a mass + diffusion operator
+/// libCEED QFunction for building quadrature data for a mass + diffusion operator
 CEED_QFUNCTION(build_mass_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   struct BuildContext *build_data = (struct BuildContext *)ctx;
 
@@ -95,7 +95,7 @@ CEED_QFUNCTION(build_mass_diff)(void *ctx, const CeedInt Q, const CeedScalar *co
   return CEED_ERROR_SUCCESS;
 }
 
-/// libCEED Q-function for applying a mass + diffusion operator
+/// libCEED QFunction for applying a mass + diffusion operator
 CEED_QFUNCTION(apply_mass_diff)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   struct BuildContext *build_data = (struct BuildContext *)ctx;
 

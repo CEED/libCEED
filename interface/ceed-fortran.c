@@ -184,6 +184,16 @@ CEED_EXTERN void fCeedVectorCreate(int *ceed, int *length, int *vec, int *err) {
   fCeedVectorAccept(vec);
 }
 
+#define fCeedVectorCopy FORTRAN_NAME(ceedvectorcopy, CEEDVECTORCOPY)
+CEED_EXTERN void fCeedVectorCopy(int *vec, int *vec_copy, int *err) {
+  CeedCallFortran(CeedVectorCopy(CeedVector_dict[*vec], CeedVector_dict[*vec_copy]));
+}
+
+#define fCeedVectorCopyStrided FORTRAN_NAME(ceedvectorcopystrided, CEEDVECTORCOPYSTRIDED)
+CEED_EXTERN void fCeedVectorCopyStrided(int *vec, int *start, int *stop, int *step, int *vec_copy, int *err) {
+  CeedCallFortran(CeedVectorCopyStrided(CeedVector_dict[*vec], *start, *stop, *step, CeedVector_dict[*vec_copy]));
+}
+
 #define fCeedVectorSetArray FORTRAN_NAME(ceedvectorsetarray, CEEDVECTORSETARRAY)
 CEED_EXTERN void fCeedVectorSetArray(int *vec, int *mem_type, int *copy_mode, CeedScalar *array, int64_t *offset, int *err) {
   CeedCallFortran(CeedVectorSetArray(CeedVector_dict[*vec], (CeedMemType)*mem_type, (CeedCopyMode)*copy_mode, (CeedScalar *)(array + *offset)));
@@ -204,6 +214,11 @@ CEED_EXTERN void fCeedVectorSyncArray(int *vec, int *mem_type, int *err) {
 
 #define fCeedVectorSetValue FORTRAN_NAME(ceedvectorsetvalue, CEEDVECTORSETVALUE)
 CEED_EXTERN void fCeedVectorSetValue(int *vec, CeedScalar *value, int *err) { CeedCallFortran(CeedVectorSetValue(CeedVector_dict[*vec], *value)); }
+
+#define fCeedVectorSetValueStrided FORTRAN_NAME(ceedvectorsetvaluestrided, CEEDVECTORSETVALUESTRIDED)
+CEED_EXTERN void fCeedVectorSetValueStrided(int *vec, int *start, int *stop, int *step, CeedScalar *value, int *err) {
+  CeedCallFortran(CeedVectorSetValueStrided(CeedVector_dict[*vec], *start, *stop, *step, *value));
+}
 
 #define fCeedVectorGetArray FORTRAN_NAME(ceedvectorgetarray, CEEDVECTORGETARRAY)
 CEED_EXTERN void fCeedVectorGetArray(int *vec, int *mem_type, CeedScalar *array, int64_t *offset, int *err) {
@@ -248,6 +263,27 @@ CEED_EXTERN void fCeedVectorRestoreArrayRead(int *vec, const CeedScalar *array, 
 #define fCeedVectorNorm FORTRAN_NAME(ceedvectornorm, CEEDVECTORNORM)
 CEED_EXTERN void fCeedVectorNorm(int *vec, int *norm_type, CeedScalar *norm, int *err) {
   CeedCallFortran(CeedVectorNorm(CeedVector_dict[*vec], (CeedNormType)*norm_type, norm));
+}
+
+#define fCeedVectorScale FORTRAN_NAME(ceedvectorscale, CEEDVECTORSCALE)
+CEED_EXTERN void fCeedVectorScale(int *x, CeedScalar *alpha, int *err) { CeedCallFortran(CeedVectorScale(CeedVector_dict[*x], *alpha)); }
+
+#define fCeedVectorFilter FORTRAN_NAME(ceedvectorfilter, CEEDVECTORFILTER)
+CEED_EXTERN void fCeedVectorFilter(int *x, CeedScalar *threshold, int *err) { CeedCallFortran(CeedVectorFilter(CeedVector_dict[*x], *threshold)); }
+
+#define fCeedVectorAXPY FORTRAN_NAME(ceedvectoraxpy, CEEDVECTORAXPY)
+CEED_EXTERN void fCeedVectorAXPY(int *y, CeedScalar *alpha, int *x, int *err) {
+  CeedCallFortran(CeedVectorAXPY(CeedVector_dict[*y], *alpha, CeedVector_dict[*x]));
+}
+
+#define fCeedVectorAXPBY FORTRAN_NAME(ceedvectoraxpby, CEEDVECTORAXPBY)
+CEED_EXTERN void fCeedVectorAXPBY(int *y, CeedScalar *alpha, CeedScalar *beta, int *x, int *err) {
+  CeedCallFortran(CeedVectorAXPBY(CeedVector_dict[*y], *alpha, *beta, CeedVector_dict[*x]));
+}
+
+#define fCeedVectorPointwiseMult FORTRAN_NAME(ceedvectorpointwisemult, CEEDVECTORPOINTWISEMULT)
+CEED_EXTERN void fCeedVectorPointwiseMult(int *w, int *x, int *y, int *err) {
+  CeedCallFortran(CeedVectorPointwiseMult(CeedVector_dict[*w], CeedVector_dict[*x], CeedVector_dict[*y]));
 }
 
 #define fCeedVectorReciprocal FORTRAN_NAME(ceedvectorreciprocal, CEEDVECTORRECIPROCAL)
@@ -558,14 +594,6 @@ CEED_EXTERN void fCeedBasisGetGrad1D(int *basis, CeedScalar *grad_1d, int64_t *o
 
   CeedCallFortran(CeedBasisGetGrad1D(CeedBasis_dict[*basis], &grad_1d_c));
   *offset = grad_1d_c - grad_1d;
-}
-
-#define fCeedBasisGetCollocatedGrad1D FORTRAN_NAME(ceedbasisgetcollocatedgrad1d, CEEDBASISGETCOLLOCATEDGRAD1D)
-CEED_EXTERN void fCeedBasisGetCollocatedGrad1D(int *basis, CeedScalar *collocated_grad_1d, int64_t *offset, int *err) {
-  const CeedScalar *colloc_grad_1d_c;
-
-  CeedCallFortran(CeedBasisGetCollocatedGrad1D(CeedBasis_dict[*basis], &colloc_grad_1d_c));
-  *offset = colloc_grad_1d_c - collocated_grad_1d;
 }
 
 #define fCeedBasisGetQRef FORTRAN_NAME(ceedbasisgetqref, CEEDBASISGETQREF)

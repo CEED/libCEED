@@ -7,7 +7,7 @@ mutable struct BuildContextC
     space_dim::CeedInt
 end
 
-# libCEED Q-function for building quadrature data for a mass operator
+# libCEED QFunction for building quadrature data for a mass operator
 function f_build_mass_c(
     ctx_ptr::Ptr{Cvoid},
     Q::CeedInt,
@@ -43,7 +43,7 @@ function f_build_mass_c(
     return CeedInt(0)
 end
 
-# libCEED Q-function for applying a mass operator
+# libCEED QFunction for applying a mass operator
 function f_apply_mass_c(
     ctx,
     Q::CeedInt,
@@ -269,7 +269,7 @@ function run_ex1_c(; ceed_spec, dim, mesh_order, sol_order, num_qpts, prob_size)
     # Apply a transformation to the mesh.
     exact_vol = transform_mesh_coords_c(dim, mesh_size, mesh_coords)
 
-    # Create the Q-function that builds the mass operator (i.e. computes its
+    # Create the QFunction that builds the mass operator (i.e. computes its
     # quadrature data) and set its context data.
     build_qfunc = Ref{C.CeedQFunction}()
 
@@ -349,7 +349,7 @@ function run_ex1_c(; ceed_spec, dim, mesh_order, sol_order, num_qpts, prob_size)
     )
     println(" done.")
 
-    # Create the Q-function that defines the action of the mass operator.
+    # Create the QFunction that defines the action of the mass operator.
     apply_qfunc = Ref{C.CeedQFunction}()
     if !gallery
         qf_apply_mass = @cfunction(

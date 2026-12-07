@@ -6,12 +6,53 @@ On this page we provide a summary of the main API changes, new features and exam
 
 ## Current `main` branch
 
+### New features
+
+- Add caching for CPU and CUDA JiT kernels.
+
+(v1-1-2)=
+
+## v1.1.2 (November 21, 2026)
+
+### Bug fixes
+
+- Fix Makefile bug for LIBXSMM support.
+- Fix Makefile bug for compiling on FreeBSD systems.
+
+(v1-1-1)=
+
+## v1.1.1 (November 19, 2026)
+
+### Bug fixes
+
+- Fix an issue in the CUDA Graph API support for the `/gpu/cuda/gen` backend which allowed attempted writes to stale device pointers.
+
+### Interface changes
+
+### New features
+
+- Add `/gpu/cuda/cutlass` backend, which applies non-tensor bases (H1, H(div), and H(curl)) with CUTLASS CuTe GEMM kernels, JiT compiled for each basis, and delegates all other operations to `/gpu/cuda/shared`.
+- Add `/cpu/self/gen/xsmm` backends just-in-time (JiT) compiled CPU backends, which use LIBXSMM for tensor contractions.
+
+### Examples
+
+(v1-1-0)=
+
+## v1.1.0 (October 30, 2026)
+
+### Bug fixes
+
+- Fix a major issue where error handling checks could be eliminated at higher optimization levels with some compilers.
+
 ### Interface changes
 
 - Add `CEED_JIT_ERROR_ON_FAILURE=[true|false]` environment variable to allow checking for JiT compilation failures in CI.
   Can be get/set programmatically with `Ceed[Get|GetEnv|GetIsSet|Set]JitErrorOnFailure()`.
 
 ### New features
+
+- Add `/gpu/cuda/cublas` and `/gpu/cuda/cublas/det` backends for computing non-tensor basis operations with cuBLAS GEMM.
+- Add `/gpu/hip/hipblas` and `/gpu/hip/hipblas/det` backends for computing non-tensor basis operations with hipBLAS GEMM.
 
 ### Examples
 
@@ -419,7 +460,7 @@ Notable additions include:
 For this release, several improvements were made. Two new CUDA backends were added to
 the family of backends, of which, the new `cuda-gen` backend achieves state-of-the-art
 performance using single-source {ref}`CeedQFunction`. From this release, users
-can define Q-Functions in a single source code independently of the targeted backend
+can define QFunctions in a single source code independently of the targeted backend
 with the aid of a new macro `CEED QFUNCTION` to support JIT (Just-In-Time) and CPU
 compilation of the user provided {ref}`CeedQFunction` code. To allow a unified
 declaration, the {ref}`CeedQFunction` API has undergone a slight change:
@@ -437,7 +478,7 @@ This release also included various performance improvements, bug fixes, new exam
 and improved tests. Among these improvements, vectorized instructions for
 {ref}`CeedQFunction` code compiled for CPU were enhanced by using `CeedPragmaSIMD`
 instead of `CeedPragmaOMP`, implementation of a {ref}`CeedQFunction` gallery and
-identity Q-Functions were introduced, and the PETSc benchmark problems were expanded
+identity QFunctions were introduced, and the PETSc benchmark problems were expanded
 to include unstructured meshes handling were. For this expansion, the prior version of
 the PETSc BPs, which only included data associated with structured geometries, were
 renamed `bpsraw`, and the new version of the BPs, which can handle data associated

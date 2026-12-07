@@ -34,7 +34,8 @@ quiet ?= $($(1))
 XDG_CACHE_HOME      ?= $(HOME)/.cache
 CEED_CACHE_BASE_DIR ?= $(XDG_CACHE_HOME)
 
-DARWIN := $(filter Darwin,$(shell uname -s))
+DARWIN  := $(filter Darwin,$(shell uname -s))
+FREEBSD := $(filter FreeBSD,$(shell uname -s))
 
 
 # ------------------------------------------------------------
@@ -55,6 +56,8 @@ HIP_ARCH ?=
 
 # env variable MAGMA_DIR can be used too
 MAGMA_DIR ?= ../magma
+# env variable CUTLASS_DIR can be used too
+CUTLASS_DIR ?= ../cutlass
 
 
 # ------------------------------------------------------------
@@ -152,22 +155,25 @@ OPT.clang               := $(OPT.gcc)
 OPT.icc                 := $(OPT.gcc)
 OPT.oneAPI              := $(OPT.clang)
 OPT.emcc                :=
-CFLAGS.gcc              := $(if $(STATIC),,-fPIC) -std=c11 -Wall -Wextra -Wno-unused-parameter -MMD -MP
+CFLAGS.gcc              := -std=c11 -Wall -Wextra -Wno-unused-parameter -MMD -MP
 CFLAGS.clang            := $(CFLAGS.gcc)
 CFLAGS.icc              := $(CFLAGS.gcc)
 CFLAGS.oneAPI           := $(CFLAGS.clang)
-CFLAGS.XL               := $(if $(STATIC),,-qpic) -MMD
+CFLAGS.XL               := -MMD
 CFLAGS.emcc             := $(CFLAGS.clang)
-CXXFLAGS.gcc            := $(if $(STATIC),,-fPIC) -std=c++11 -Wall -Wextra -Wno-unused-parameter -MMD -MP
+CXXFLAGS.gcc            := -std=c++11 -Wall -Wextra -Wno-unused-parameter -MMD -MP
 CXXFLAGS.clang          := $(CXXFLAGS.gcc)
 CXXFLAGS.icc            := $(CXXFLAGS.gcc)
 CXXFLAGS.oneAPI         := $(CXXFLAGS.clang)
-CXXFLAGS.XL             := $(if $(STATIC),,-qpic) -std=c++11 -MMD
+CXXFLAGS.XL             := -std=c++11 -MMD
 CXXFLAGS.emcc           := $(CXXFLAGS.clang)
-FFLAGS.GNU              := $(if $(STATIC),,-fPIC) -cpp -Wall -Wextra -Wno-unused-parameter -Wno-unused-dummy-argument -MMD -MP
-FFLAGS.ifort            := $(if $(STATIC),,-fPIC) -cpp
+FFLAGS.GNU              := -Wall -Wextra -Wno-unused-parameter -Wno-unused-dummy-argument -MMD -MP
+FFLAGS.ifort            := 
 FFLAGS.ifx              := $(FFLAGS.ifort)
-FFLAGS.XL               := $(if $(STATIC),,-qpic) -ffree-form -qpreprocess -qextname -MMD
+FFLAGS.XL               := -ffree-form -qextname -MMD
+CFLAGS.freebsd          := -std=c11 -MMD -MP
+CXXFLAGS.freebsd        := -std=c++11 -MMD -MP
+FFLAGS.freebsd          := -MMD -MP
 
 # This check works with compilers that use gcc and clang.  It fails with some
 # compilers; e.g., xlc apparently ignores all options when -E is passed, thus
@@ -180,20 +186,24 @@ MARCHFLAG := $(if $(call cc_check_flag,$(MARCHFLAG)),$(MARCHFLAG))
 OMP_SIMD_FLAG := $(OMP_SIMD_FLAG.$(CC_VENDOR))
 OMP_SIMD_FLAG := $(if $(call cc_check_flag,$(OMP_SIMD_FLAG)),$(OMP_SIMD_FLAG))
 
-# Error checking flags
-PEDANTIC      ?=
-PEDANTICFLAGS ?= -Werror -pedantic
-
 # Compiler flags
-OPT    ?= -O $(MARCHFLAG) $(OPT.$(CC_VENDOR)) $(OMP_SIMD_FLAG)
-CFLAGS ?= $(OPT) $(CFLAGS.$(CC_VENDOR)) $(if $(PEDANTIC),$(PEDANTICFLAGS))
-CXXFLAGS ?= $(OPT) $(CXXFLAGS.$(CC_VENDOR)) $(if $(PEDANTIC),$(PEDANTICFLAGS))
-FFLAGS ?= $(OPT) $(FFLAGS.$(FC_VENDOR))
-ifeq ($(shell uname -s),Darwin)
-    LIBCXX ?= -lc++
+OPT      ?= -O $(MARCHFLAG) $(OPT.$(CC_VENDOR)) $(OMP_SIMD_FLAG)
+CFLAGS   ?= $(OPT) $(CFLAGS.$(CC_VENDOR))
+CXXFLAGS ?= $(OPT) $(CXXFLAGS.$(CC_VENDOR))
+FFLAGS   ?= $(OPT) $(FFLAGS.$(FC_VENDOR))
+
+# Add common flags needed for all non-XL compilers
+ifneq ($(CC_VENDOR),XL)
+  CFLAGS   += $(if $(STATIC),,-fPIC)
+  CXXFLAGS += $(if $(STATIC),,-fPIC)
+  FFLAGS   += -cpp
 else
-    LIBCXX ?= -lstdc++
+  CFLAGS   += $(if $(STATIC),,-qpic)
+  CXXFLAGS += $(if $(STATIC),,-qpic)
+  FFLAGS   += $(if $(STATIC),,-qpic) -qpreprocess
 endif
+
+# CUDA flags
 NVCCFLAGS ?= -ccbin $(CXX) -Xcompiler '$(OPT)' -Xcompiler -fPIC
 CUDA_TARGETS_UNKNOWN := $(filter-out sm_%,$(CUDA_TARGETS))
 CUDA_SMS := $(patsubst sm_%,%,$(filter sm_%,$(CUDA_TARGETS)))
@@ -209,37 +219,70 @@ ifneq ($(strip $(CUDA_TARGETS)),)
 else ifneq ($(strip $(CUDA_ARCH)),)
   NVCCFLAGS += -arch=$(CUDA_ARCH)
 endif
+
+# HIP Flags
 HIPCCFLAGS ?= $(filter-out $(OMP_SIMD_FLAG),$(OPT)) -fPIC -munsafe-fp-atomics
 ifneq ($(HIP_ARCH),)
   HIPCCFLAGS += --offload-arch=$(HIP_ARCH)
 endif
+
+# SYCL Flags
 SYCL_FLAG := $(SYCL_FLAG.$(CC_VENDOR))
 SYCLFLAGS ?= $(SYCL_FLAG) -fPIC -std=c++17 $(filter-out -std=c++11,$(CXXFLAGS)) $(filter-out $(OMP_SIMD_FLAG),$(OPT))
 
+# OpenMP Flags
 OPENMP ?=
 ifneq ($(OPENMP),)
-  OMP_FLAG := $(OMP_FLAG.$(CC_VENDOR))
-  OMP_FLAG := $(if $(call cc_check_flag,$(OMP_FLAG)),$(OMP_FLAG))
-  CFLAGS += $(OMP_FLAG)
+  OMP_FLAG     := $(OMP_FLAG.$(CC_VENDOR))
+  OMP_FLAG     := $(if $(call cc_check_flag,$(OMP_FLAG)),$(OMP_FLAG))
+  CFLAGS       += $(OMP_FLAG)
   CEED_LDFLAGS += $(OMP_FLAG)
-  PKG_LIBS += $(OMP_FLAG)
+  PKG_LIBS     += $(OMP_FLAG)
 endif
 
-ifeq ($(COVERAGE), 1)
-  CFLAGS += --coverage
-  CXXFLAGS += --coverage
+# Coverage flags
+ifeq ($(COVERAGE),1)
+  CFLAGS       += --coverage
+  CXXFLAGS     += --coverage
   CEED_LDFLAGS += --coverage
-  FFLAGS += --coverage -fprofile-abs-path
+  FFLAGS       += --coverage -fprofile-abs-path
 endif
 
+# ASAN flags
 CFLAGS += $(if $(ASAN),$(AFLAGS))
 FFLAGS += $(if $(ASAN),$(AFLAGS))
+
+# Error checking flags
+PEDANTIC      ?=
+PEDANTICFLAGS ?= -Werror -pedantic
+ifeq ($(PEDANTIC),1)
+  CFLAGS   += $(PEDANTICFLAGS)
+  CXXFLAGS += $(PEDANTICFLAGS)
+endif
+
+# MacOS linker flags
+ifeq ($(shell uname -s),Darwin)
+    LIBCXX ?= -lc++
+else
+    LIBCXX ?= -lstdc++
+endif
+
+## Fix FreeBSD
+# FreeBSD intentionally clobbers CFLAGS, CXXFLAGS, and FFLAGS
+# We need to fix the clobbering ourselves to work around FreeBSD
+ifneq ($(FREEBSD),)
+  CFLAGS   += $(CFLAGS.freebsd)
+  CXXFLAGS += $(CXXFLAGS.freebsd)
+  FFLAGS   += $(FFLAGS.freebsd)
+endif
+
+# Finish building flags
+CPPFLAGS     += -I$(abspath ./include)
 CEED_LDFLAGS += $(OMP_SIMD_FLAG) $(if $(ASAN),$(AFLAGS))
-CPPFLAGS += -I$(abspath ./include)
-CEED_LDLIBS += -lm
-OBJDIR := build
-for_install := $(filter install,$(MAKECMDGOALS))
-LIBDIR := $(if $(for_install),$(OBJDIR),lib)
+CEED_LDLIBS  += -lm
+OBJDIR       := build
+for_install  := $(filter install,$(MAKECMDGOALS))
+LIBDIR       := $(if $(for_install),$(OBJDIR),lib)
 
 # Installation variables
 prefix ?= /usr/local
@@ -257,18 +300,18 @@ NPROCS := $(shell getconf _NPROCESSORS_ONLN)
 MFLAGS := -j $(NPROCS) --warn-undefined-variables \
                        --no-print-directory --no-keep-going
 
-PYTHON ?= python3
-PROVE ?= prove
+PYTHON     ?= python3
+PROVE      ?= prove
 PROVE_OPTS ?= -j $(NPROCS)
-SO_EXT := $(if $(DARWIN),dylib,so)
+SO_EXT     := $(if $(DARWIN),dylib,so)
 
-ceed.pc := $(LIBDIR)/pkgconfig/ceed.pc
+ceed.pc    := $(LIBDIR)/pkgconfig/ceed.pc
 libceed.so := $(LIBDIR)/libceed.$(SO_EXT)
-libceed.a := $(LIBDIR)/libceed.a
-libceed := $(if $(STATIC),$(libceed.a),$(libceed.so))
-CEED_LIBS = -lceed
+libceed.a  := $(LIBDIR)/libceed.a
+libceed    := $(if $(STATIC),$(libceed.a),$(libceed.so))
+CEED_LIBS   = -lceed
 BACKENDS_BUILTIN := /cpu/self/ref/serial /cpu/self/ref/blocked /cpu/self/opt/serial /cpu/self/opt/blocked /cpu/self/gen/serial /cpu/self/gen/blocked
-BACKENDS_MAKE := $(BACKENDS_BUILTIN)
+BACKENDS_MAKE    := $(BACKENDS_BUILTIN)
 PKGCONF ?= pkgconf
 pkgconf = $(shell env PKG_CONFIG_PATH=$(PKG_CONFIG_PATH) $(PKGCONF) $1 | $(SED) -e 's/^"//g' -e 's/"$$//g')
 
@@ -343,6 +386,7 @@ sme.c          := $(sort $(wildcard backends/sme/*.c))
 sme.h          := $(sort $(wildcard backends/sme/*.h))
 xsmm.c         := $(sort $(wildcard backends/xsmm/*.c))
 xsmm.h         := $(sort $(wildcard backends/xsmm/*.h))
+xsmm-gen.c     := $(sort $(wildcard backends/xsmm-gen/*.c))
 cpu-gen.c      := $(sort $(wildcard backends/cpu-gen/*.c))
 cpu-gen.cpp    := $(sort $(wildcard backends/cpu-gen/*.cpp))
 cpu-gen.h      := $(sort $(wildcard backends/cpu-gen/*.h))
@@ -352,10 +396,11 @@ cuda.cpp       := $(sort $(wildcard backends/cuda/*.cpp))
 cuda-ref.c     := $(sort $(wildcard backends/cuda-ref/*.c))
 cuda-ref.cpp   := $(sort $(wildcard backends/cuda-ref/*.cpp))
 cuda-ref.cu    := $(sort $(wildcard backends/cuda-ref/kernels/*.cu))
+cuda-cublas.c  := $(sort $(wildcard backends/cuda-cublas/*.c))
 cuda-shared.c  := $(sort $(wildcard backends/cuda-shared/*.c))
 cuda-gen.c     := $(sort $(wildcard backends/cuda-gen/*.c))
 cuda-gen.cpp   := $(sort $(wildcard backends/cuda-gen/*.cpp))
-cuda-all.c     := interface/ceed-cuda.c $(cuda.c) $(cuda-ref.c) $(cuda-shared.c) $(cuda-gen.c)
+cuda-all.c     := interface/ceed-cuda.c $(cuda.c) $(cuda-ref.c) $(cuda-cublas.c) $(cuda-shared.c) $(cuda-gen.c)
 cuda-all.cpp   := $(cuda.cpp) $(cuda-ref.cpp) $(cuda-gen.cpp)
 cuda-all.cu    := $(cuda-ref.cu)
 cuda-all.h     := include/ceed/cuda.h $(sort $(wildcard backends/cuda*/*.h))
@@ -368,7 +413,8 @@ hip-ref.hip    := $(sort $(wildcard backends/hip-ref/kernels/*.hip.cpp))
 hip-shared.c   := $(sort $(wildcard backends/hip-shared/*.c))
 hip-gen.c      := $(sort $(wildcard backends/hip-gen/*.c))
 hip-gen.cpp    := $(sort $(wildcard backends/hip-gen/*.cpp))
-hip-all.c      := interface/ceed-hip.c $(hip.c) $(hip-ref.c) $(hip-shared.c) $(hip-gen.c)
+hip-hipblas.c  := $(sort $(wildcard backends/hip-hipblas/*.c))
+hip-all.c      := interface/ceed-hip.c $(hip.c) $(hip-ref.c) $(hip-shared.c) $(hip-gen.c) $(hip-hipblas.c)
 hip-all.cpp    := $(hip.cpp) $(hip-ref.cpp) $(hip-gen.cpp)
 hip-all.hip    := $(hip-ref.hip)
 hip-all.h      := include/ceed/hip.h $(sort $(wildcard backends/hip*/*.h))
@@ -381,6 +427,8 @@ magma.c        := $(sort $(wildcard backends/magma/*.c))
 magma.cpp      := $(sort $(wildcard backends/magma/*.cpp))
 magma.h        := $(sort $(wildcard backends/magma/*.h))
 magma.hpp      := $(sort $(wildcard backends/magma/*.hpp))
+cutlass.c      := $(sort $(wildcard backends/cutlass/*.c))
+cutlass.h      := $(sort $(wildcard backends/cutlass/*.h))
 
 # Tests
 tests.c := $(sort $(wildcard tests/t[0-9][0-9][0-9]-*.c))
@@ -470,12 +518,11 @@ info:
 	$(info -----------------------------------------)
 	$(info )
 	$(info Compiler Flags:)
-	$(info Compiler Flags:)
 	$(info CC                  = $(CC))
 	$(info CXX                 = $(CXX))
 	$(info FC                  = $(FC))
-	$(info CPPFLAGS            = $(CPPFLAGS))
 	$(info CFLAGS              = $(CFLAGS))
+	$(info CPPFLAGS            = $(CPPFLAGS))
 	$(info CXXFLAGS            = $(CXXFLAGS))
 	$(info FFLAGS              = $(FFLAGS))
 	$(info NVCCFLAGS           = $(NVCCFLAGS))
@@ -503,6 +550,7 @@ info:
 	$(info ROCM_DIR      = $(ROCM_DIR)$(call backend_status,$(HIP_BACKENDS)))
 	$(info SYCL_DIR      = $(SYCL_DIR)$(call backend_status,$(SYCL_BACKENDS)))
 	$(info MAGMA_DIR     = $(MAGMA_DIR)$(call backend_status,$(MAGMA_BACKENDS)))
+	$(info CUTLASS_DIR   = $(CUTLASS_DIR)$(call backend_status,$(CUTLASS_BACKENDS)))
 	$(info )
 	$(info -----------------------------------------)
 	$(info )
@@ -549,12 +597,13 @@ libceed.h += $(ref.h) $(blocked.h) $(opt.h)
 
 # CPU Codegen Backends
 LIBCEED_CONTAINS_CXX = 1
-libceed.c        += $(cpu-gen.c)
-libceed.cpp      += $(cpu-gen.cpp)
-libceed.h        += $(cpu-gen.h)
-CEED_CPU_JIT_CXX ?= $(CXX)
-CEED_CPU_JIT_OPT ?= $(OPT)
-CPPFLAGS         += -DCEED_CPU_JIT_OPT='$(CEED_CPU_JIT_OPT)' -DCEED_CPU_JIT_CXX='$(CEED_CPU_JIT_CXX)'
+libceed.c           += $(cpu-gen.c)
+libceed.cpp         += $(cpu-gen.cpp)
+libceed.h           += $(cpu-gen.h)
+CEED_CPU_JIT_CXX    ?= $(CXX)
+CEED_CPU_JIT_OPT    ?= $(OPT)
+CPPFLAGS            += -DCEED_CPU_JIT_OPT='$(CEED_CPU_JIT_OPT)' -DCEED_CPU_JIT_CXX='$(CEED_CPU_JIT_CXX)'
+CEED_CPU_LINK_ARGS  ?=
 
 # Memcheck Backends
 MEMCHK_STATUS   = Disabled
@@ -644,22 +693,33 @@ ifneq ($(wildcard $(XSMM_DIR)/lib/libxsmm.*),)
   # Prefer the pkg-config file, which has the installed include directory (include/libxsmm
   # for LIBXSMM 2.x) and the libraries LIBXSMM needs
   ifneq ($(wildcard $(XSMM_DIR)/lib/pkgconfig/libxsmm.pc),)
-    XSMM_PC = $(abspath $(XSMM_DIR))/lib/pkgconfig/libxsmm.pc
+    XSMM_PC =
+    ifneq ($(wildcard $(XSMM_DIR)/lib/pkgconfig/libxsmm-shared.pc),)
+      XSMM_PC        = $(abspath $(XSMM_DIR))/lib/pkgconfig/libxsmm-shared.pc
+      XSMM_BACKENDS += /cpu/self/gen/xsmm/serial /cpu/self/gen/xsmm/blocked
+    else
+      XSMM_PC = $(abspath $(XSMM_DIR))/lib/pkgconfig/libxsmm.pc
+    endif
     XSMM_CFLAGS ?= $(call pkgconf, --cflags $(XSMM_PC))
     XSMM_LIBS ?= $(call pkgconf, --libs $(XSMM_PC))
   else
-    XSMM_CFLAGS ?= -I$(XSMM_DIR)/include -I$(XSMM_DIR)/include/libxsmm
-    XSMM_LIBS ?= -L$(abspath $(XSMM_DIR))/lib -lxsmm
+    XSMM_CFLAGS ?= -I$(abspath $(XSMM_DIR))/include -I$(abspath $(XSMM_DIR))/include/libxsmm
+    XSMM_LIBS   ?= -L$(abspath $(XSMM_DIR))/lib -lxsmm
   endif
   # LIBXSMM 2.0 has no BLAS fallback (libxsmm/libxsmm#981); builds of earlier main snapshots
   # with BLAS enabled can pass the BLAS library here
-  BLAS_LIB ?=
+  BLAS_LIB  ?=
   XSMM_LIBS += $(BLAS_LIB)
-  PKG_LIBS += $(XSMM_LIBS)
+  PKG_LIBS  += $(XSMM_LIBS)
   libceed.c += $(xsmm.c)
   libceed.h += $(xsmm.h)
+  ifneq ($(wildcard $(XSMM_DIR)/lib/pkgconfig/libxsmm-shared.pc),)
+    libceed.c += $(xsmm-gen.c)
+  endif
   $(xsmm.c:%.c=$(OBJDIR)/%.o) $(xsmm.c:%=%.tidy) $(xsmm.c:%=%.tidy-fix) $(xsmm.h:%=%.tidy-fix): CPPFLAGS += $(XSMM_CFLAGS)
-  BACKENDS_MAKE += $(XSMM_BACKENDS)
+  CFLAGS             += -DCEED_XSMM_C_FLAGS='$(XSMM_CFLAGS)'
+  CEED_CPU_LINK_ARGS += $(XSMM_LIBS)
+  BACKENDS_MAKE      += $(XSMM_BACKENDS)
 endif
 
 # CUDA Backends
@@ -668,14 +728,16 @@ ifneq ($(CUDA_DIR),)
   CUDA_LIB_DIR := $(patsubst %/,%,$(dir $(firstword $(CUDA_LIB_DIR))))
 endif
 CUDA_LIB_DIR_STUBS := $(CUDA_LIB_DIR)/stubs
-CUDA_BACKENDS = /gpu/cuda/ref /gpu/cuda/shared /gpu/cuda/gen
+CUDA_BACKENDS = /gpu/cuda/ref /gpu/cuda/cublas /gpu/cuda/cublas/det /gpu/cuda/shared /gpu/cuda/gen
 ifneq ($(CUDA_LIB_DIR),)
-  $(cuda-all.c:%.c=$(OBJDIR)/%.o) $(cuda-all.c:%=%.tidy) $(cuda-all.c:%=%.tidy-fix) $(cuda-all.h:%=%.tidy-fix) : CPPFLAGS += -I$(CUDA_DIR)/include -DCEED_CUDA_DIR=\"$(CUDA_DIR)\"
-  $(cuda-all.cpp:%.cpp=$(OBJDIR)/%.o) $(cuda-all.cpp:%=%.tidy) $(cuda-all.cpp:%=%.tidy-fix) $(cuda-all.hpp:%=%.tidy-fix) : CPPFLAGS += -I$(CUDA_DIR)/include -DCEED_CUDA_DIR=\"$(CUDA_DIR)\"
-  $(cuda-all.cu:%.cu=$(OBJDIR)/%.o) : CPPFLAGS += -I$(CUDA_DIR)/include -DCEED_CUDA_DIR=\"$(CUDA_DIR)\"
+  CUDA_CPPFLAGS := -I$(CUDA_DIR)/include -isystem $(CUDA_DIR)/include -DCEED_CUDA_DIR=\"$(CUDA_DIR)\"
+  $(cuda-all.c:%.c=$(OBJDIR)/%.o) $(cuda-all.c:%=%.tidy) $(cuda-all.c:%=%.tidy-fix) $(cuda-all.h:%=%.tidy-fix) : CPPFLAGS += $(CUDA_CPPFLAGS)
+  $(cuda-all.cpp:%.cpp=$(OBJDIR)/%.o) $(cuda-all.cpp:%=%.tidy) $(cuda-all.cpp:%=%.tidy-fix) $(cuda-all.hpp:%=%.tidy-fix) : CPPFLAGS += $(CUDA_CPPFLAGS)
+  $(cuda-all.cu:%.cu=$(OBJDIR)/%.o) : CPPFLAGS += $(CUDA_CPPFLAGS)
   PKG_LIBS += -L$(abspath $(CUDA_LIB_DIR)) -lcudart -lnvrtc -lcuda -lcublas
   PKG_STUBS_LIBS += -L$(CUDA_LIB_DIR_STUBS)
   LIBCEED_CONTAINS_CXX = 1
+  CPPFLAGS      += -DCEED_NVCC='$(NVCC)'
   libceed.c     += interface/ceed-cuda.c
   libceed.c     += $(cuda-all.c)
   libceed.h     += $(cuda-all.h)
@@ -688,13 +750,13 @@ endif
 # HIP Backends
 HIP_LIB_DIR := $(wildcard $(foreach d,lib lib64,$(ROCM_DIR)/$d/lib${HIP_LIB_NAME}.${SO_EXT}))
 HIP_LIB_DIR := $(patsubst %/,%,$(dir $(firstword $(HIP_LIB_DIR))))
-HIP_BACKENDS = /gpu/hip/ref /gpu/hip/shared /gpu/hip/gen
+HIP_BACKENDS = /gpu/hip/ref /gpu/hip/shared /gpu/hip/gen /gpu/hip/hipblas /gpu/hip/hipblas/det
 ifneq ($(HIP_LIB_DIR),)
   HIP_CONFIG := $(ROCM_DIR)/bin/hipconfig
   ifeq ($(HIP_LIB_NAME),CHIP)
     # chipStar hipconfig -C emits clang-only flags; keep only -D/-I/-include for gcc
     HIPCONFIG_CPPFLAGS := $(shell $(HIP_CONFIG) -C)
-    HIPCONFIG_CPPFLAGS_C := $(filter-out --offload% -nohipwrapperinc --hip-path% --target%,$(HIPCONFIG_CPPFLAGS)) -I$(ROCM_DIR)/include
+    HIPCONFIG_CPPFLAGS_C := $(filter-out --offload% -nohipwrapperinc --hip-path% --target%,$(HIPCONFIG_CPPFLAGS)) -I$(ROCM_DIR)/include -isystem $(ROCM_DIR)/include
   else
     HIPCONFIG_CPPFLAGS := $(subst =,,$(shell $(HIP_CONFIG) -C))
     HIPCONFIG_CPPFLAGS_C := $(HIPCONFIG_CPPFLAGS)
@@ -739,17 +801,18 @@ ifneq ($(wildcard $(MAGMA_DIR)/lib/libmagma.*),)
       cuda_link_static = -L$(CUDA_LIB_DIR) -lcublas -lcusparse -lcudart
       cuda_link_shared = -Wl,-rpath,$(CUDA_LIB_DIR) -L$(CUDA_LIB_DIR) -lcublas -lcusparse -lcudart
       cuda_link = $(if $(wildcard $(CUDA_LIB_DIR)/libcublas.${SO_EXT}),$(cuda_link_shared),$(cuda_link_static))
-      omp_link = -fopenmp
+      omp_link  = -fopenmp
       magma_link_static = -L$(MAGMA_DIR)/lib -lmagma $(cuda_link) $(omp_link)
       magma_link_shared = -L$(MAGMA_DIR)/lib $(cuda_link) $(omp_link) -Wl,-rpath,$(abspath $(MAGMA_DIR)/lib) -lmagma
-      magma_link := $(if $(wildcard $(MAGMA_DIR)/lib/libmagma.${SO_EXT}),$(magma_link_shared),$(magma_link_static))
-      PKG_LIBS += $(magma_link)
+      magma_link  := $(if $(wildcard $(MAGMA_DIR)/lib/libmagma.${SO_EXT}),$(magma_link_shared),$(magma_link_static))
+      PKG_LIBS    += $(magma_link)
       libceed.c   += $(magma.c)
       libceed.h   += $(magma.h)
       libceed.cpp += $(magma.cpp)
       libceed.hpp += $(magma.hpp)
-      $(magma.c:%.c=$(OBJDIR)/%.o) $(magma.c:%=%.tidy) $(magma.c:%=%.tidy-fix) $(magma.h:%=%.tidy-fix): CPPFLAGS += -DADD_ -I$(MAGMA_DIR)/include -I$(CUDA_DIR)/include
-      $(magma.cpp:%.cpp=$(OBJDIR)/%.o) $(magma.cpp:%=%.tidy) $(magma.cpp:%=%.tidy-fix) $(magma.hpp:%=%.tidy-fix): CPPFLAGS += -DADD_ -I$(MAGMA_DIR)/include -I$(CUDA_DIR)/include
+      MAGMA_CUDA_CPPFLAGS := -DADD_ -I$(MAGMA_DIR)/include -isystem $(MAGMA_DIR)/include $(CUDA_CPPFLAGS)
+      $(magma.c:%.c=$(OBJDIR)/%.o) $(magma.c:%=%.tidy) $(magma.c:%=%.tidy-fix) $(magma.h:%=%.tidy-fix): CPPFLAGS += $(MAGMA_CUDA_CPPFLAGS)
+      $(magma.cpp:%.cpp=$(OBJDIR)/%.o) $(magma.cpp:%=%.tidy) $(magma.cpp:%=%.tidy-fix) $(magma.hpp:%=%.tidy-fix): CPPFLAGS += $(MAGMA_CUDA_CPPFLAGS)
       MAGMA_BACKENDS = /gpu/cuda/magma /gpu/cuda/magma/det
     endif
   else  # HIP MAGMA
@@ -760,20 +823,34 @@ ifneq ($(wildcard $(MAGMA_DIR)/lib/libmagma.*),)
       hip_link = $(if $(wildcard $(HIP_LIB_DIR)/libhipblas.${SO_EXT}),$(hip_link_shared),$(hip_link_static))
       magma_link_static = -L$(MAGMA_DIR)/lib -lmagma $(hip_link) $(omp_link)
       magma_link_shared = -L$(MAGMA_DIR)/lib $(hip_link) $(omp_link) -Wl,-rpath,$(abspath $(MAGMA_DIR)/lib) -lmagma
-      magma_link := $(if $(wildcard $(MAGMA_DIR)/lib/libmagma.${SO_EXT}),$(magma_link_shared),$(magma_link_static))
-      PKG_LIBS += $(magma_link)
+      magma_link  := $(if $(wildcard $(MAGMA_DIR)/lib/libmagma.${SO_EXT}),$(magma_link_shared),$(magma_link_static))
+      PKG_LIBS    += $(magma_link)
       libceed.c   += $(magma.c)
       libceed.h   += $(magma.h)
       libceed.cpp += $(magma.cpp)
       libceed.hpp += $(magma.hpp)
-      $(magma.c:%.c=$(OBJDIR)/%.o) $(magma.c:%=%.tidy) $(magma.c:%=%.tidy-fix) $(magma.h:%=%.tidy-fix): CPPFLAGS += $(HIPCONFIG_CPPFLAGS) -I$(MAGMA_DIR)/include -I$(ROCM_DIR)/include -DCEED_MAGMA_USE_HIP -DADD_
-      $(magma.cpp:%.cpp=$(OBJDIR)/%.o) $(magma.cpp:%=%.tidy) $(magma.cpp:%=%.tidy-fix) $(magma.hpp:%=%.tidy-fix): CPPFLAGS += $(HIPCONFIG_CPPFLAGS) -I$(MAGMA_DIR)/include -I$(ROCM_DIR)/include -DCEED_MAGMA_USE_HIP -DADD_
+      MAGMA_HIP_CPPFLAGS := -DADD_ -DCEED_MAGMA_USE_HIP -I$(MAGMA_DIR)/include -isystem $(MAGMA_DIR)/include $(HIPCONFIG_CPPFLAGS_C)
+      $(magma.c:%.c=$(OBJDIR)/%.o) $(magma.c:%=%.tidy) $(magma.c:%=%.tidy-fix) $(magma.h:%=%.tidy-fix): CPPFLAGS += $(MAGMA_HIP_CPPFLAGS)
+      $(magma.cpp:%.cpp=$(OBJDIR)/%.o) $(magma.cpp:%=%.tidy) $(magma.cpp:%=%.tidy-fix) $(magma.hpp:%=%.tidy-fix): CPPFLAGS += $(MAGMA_HIP_CPPFLAGS)
       MAGMA_BACKENDS = /gpu/hip/magma /gpu/hip/magma/det
     endif
   endif
   LIBCEED_CONTAINS_CXX = 1
   BACKENDS_MAKE += $(MAGMA_BACKENDS)
 endif
+
+# CUTLASS Backend
+ifneq ($(wildcard $(CUTLASS_DIR)/include/cutlass/cutlass.h),)
+  ifneq ($(CUDA_LIB_DIR),)
+    libceed.c  += $(cutlass.c)
+    libceed.h  += $(cutlass.h)
+    $(cutlass.c:%.c=$(OBJDIR)/%.o) $(cutlass.c:%=%.tidy) $(cutlass.c:%=%.tidy-fix) $(cutlass.h:%=%.tidy-fix) : CPPFLAGS += $(CUDA_CPPFLAGS) -DCEED_CUTLASS_DIR=\"$(abspath $(CUTLASS_DIR))\"
+    CUTLASS_BACKENDS = /gpu/cuda/cutlass
+  endif
+endif
+BACKENDS_MAKE += $(CUTLASS_BACKENDS)
+
+CPPFLAGS += -DCEED_CPU_LINK_ARGS='$(CEED_CPU_LINK_ARGS)'
 
 BACKENDS ?= $(BACKENDS_MAKE)
 export BACKENDS
@@ -801,10 +878,10 @@ _pkg_ldlibs = $(sort $(filter-out -Wl%,$(filter-out -L%,$(PKG_LIBS))))
 pkgconfig-libs-private = $(_pkg_ldflags) $(sort $(CEED_LDFLAGS) $(_pkg_ldlibs) $(CEED_LDLIBS))
 
 $(libceed) : CEED_LDFLAGS += $(_pkg_ldflags) $(_pkg_ldflags:-L%=-Wl,-rpath,%) $(PKG_STUBS_LIBS)
-$(libceed) : CEED_LDLIBS += $(_pkg_ldlibs)
+$(libceed) : CEED_LDLIBS  += $(_pkg_ldlibs)
 ifeq ($(STATIC),1)
   $(examples) $(tests) : CEED_LDFLAGS += $(EM_LDFLAGS) $(_pkg_ldflags) $(_pkg_ldflags:-L%=-Wl,-rpath,%) $(PKG_STUBS_LIBS)
-  $(examples) $(tests) : CEED_LDLIBS += $(_pkg_ldlibs)
+  $(examples) $(tests) : CEED_LDLIBS  += $(_pkg_ldlibs)
 endif
 
 # ------------------------------------------------------------
@@ -1206,7 +1283,7 @@ print :
 CONFIG_VARS = CC CXX FC NVCC NVCC_CXX HIPCC \
   OPT CFLAGS CPPFLAGS CXXFLAGS FFLAGS NVCCFLAGS HIPCCFLAGS SYCLFLAGS \
   AR ARFLAGS LDFLAGS LDLIBS LIBCXX SED \
-  MAGMA_DIR XSMM_DIR CUDA_DIR CUDA_ARCH CUDA_TARGETS MFEM_DIR PETSC_DIR NEK5K_DIR ROCM_DIR HIP_ARCH SYCL_DIR
+  MAGMA_DIR CUTLASS_DIR XSMM_DIR CUDA_DIR CUDA_ARCH CUDA_TARGETS MFEM_DIR PETSC_DIR NEK5K_DIR ROCM_DIR HIP_ARCH SYCL_DIR
 
 # $(call needs_save,CFLAGS) returns true (a nonempty string) if CFLAGS
 # was set on the command line or in config.mk (where it will appear as

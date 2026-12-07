@@ -7,7 +7,11 @@
 
 #include <ceed/types.h>
 
-/// libCEED Q-function for building quadrature data for a mass operator
+/// Build context data is a long long int array to match Fortran's integer*8
+/// dim = ctx[0]
+/// space_dim = ctx[1]
+
+/// libCEED QFunction for building quadrature data for a mass operator
 CEED_QFUNCTION(build_mass)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   const long *build_data = (const long *)ctx;
 
@@ -46,7 +50,7 @@ CEED_QFUNCTION(build_mass)(void *ctx, const CeedInt Q, const CeedScalar *const *
   return CEED_ERROR_SUCCESS;
 }
 
-/// libCEED Q-function for applying a mass operator
+/// libCEED QFunction for applying a mass operator
 CEED_QFUNCTION(apply_mass)(void *ctx, const CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   // in[0], out[0] are solution variables with shape [1, Q]
   // in[1] is quadrature data with shape [1, Q]

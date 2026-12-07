@@ -7,17 +7,17 @@ on:
   pull_request:
 
 jobs:
-  test:
+  c_test_macos:
     strategy:
       matrix:
-        os: [macos-15]
+        os: [macos-26-intel]
         compiler: [gcc, clang, apple-clang]
 
     runs-on: ${{ matrix.os }}
 
     steps:
     - name: Environment setup
-      uses: actions/checkout@v5
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Install LCOV
       if: ${{ matrix.compiler == 'gcc' }}
       run: |
@@ -36,8 +36,8 @@ jobs:
             echo "COVERAGE=1" >> $GITHUB_ENV
             ;;
           clang)
-            echo "CC=$(brew --prefix llvm@18)/bin/clang" >> $GITHUB_ENV
-            echo "CXX=$(brew --prefix llvm@18)/bin/clang++" >> $GITHUB_ENV
+            echo "CC=$(brew --prefix llvm@20)/bin/clang" >> $GITHUB_ENV
+            echo "CXX=$(brew --prefix llvm@20)/bin/clang++" >> $GITHUB_ENV
             echo "FC=" >> $GITHUB_ENV
             echo "GCOV=" >> $GITHUB_ENV
             ;;
@@ -58,15 +58,14 @@ jobs:
         CEED_JIT_ERROR_ON_FAILURE: 1
       run: |
         make info
-        NUM_JOBS=2
-        make -j$NUM_JOBS
+        make -j
         make PKGCONF=$(brew --prefix pkgconf)/bin/pkgconf JUNIT_BATCH="${{ matrix.os }}-${{ matrix.compiler }}" junit -j$NUM_JOBS
     - name: Collect coverage
       if: ${{ matrix.compiler == 'gcc' }}
       run: |
         $(brew --prefix lcov)/bin/lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
     - name: Codecov upload
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       if: ${{ matrix.compiler == 'gcc' }}
       with:
         verbose: true
