@@ -36,6 +36,9 @@ CEED_ENV_STRING(CpuJitOpt, CEED_STRINGIFY(CEED_CPU_JIT_OPT), "CEED_CPU_JIT_OPT")
 // CUDA backends
 CEED_ENV_STRING(CudaNvcc, CEED_STRINGIFY(CEED_NVCC), "CEED_NVCC")
 
+// HIP backends
+CEED_ENV_STRING(Hipcc, CEED_STRINGIFY(CEED_HIPCC), "CEED_HIPCC")
+
 // Tensor contraction even-odd decomposition
 CEED_ENV_FLAG(ContractUseEvenOdd, false, "CEED_CONTRACT_USE_EVEN_ODD")
 

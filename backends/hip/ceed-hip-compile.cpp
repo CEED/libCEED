@@ -11,6 +11,8 @@
 #include <ceed/backend.h>
 #include <ceed/jit-source/hip/hip-chipstar.h>
 #include <ceed/jit-tools.h>
+#include <ceed/jit-cache.hpp>
+#include <ceed/jit-system.hpp>
 #include <iomanip>
 #include <stdarg.h>
 #include <string.h>
@@ -20,6 +22,8 @@
 #include <sstream>
 
 #include "ceed-hip-common.h"
+
+const char *CeedHipDir = CEED_HIP_DIR;
 
 #define CeedChk_hiprtc(ceed, x)                                                                               \
   do {                                                                                                        \
@@ -34,8 +38,54 @@
   } while (0)
 
 //------------------------------------------------------------------------------
-// Build array of JIT flags
+// Compiler setting helpers
 //------------------------------------------------------------------------------
+static int CeedGetHipcc_Hip(Ceed ceed, const char **hipcc_out) {
+  Ceed_Hip            *ceed_data;
+  CeedCallSystemResult result;
+
+  CeedCallBackend(CeedGetData(ceed, &ceed_data));
+
+  // First check for user HIPCC compiler
+  if (!ceed_data->hipcc) {
+    const char *user_hipcc;
+
+    CeedCallBackend(CeedGetHipcc(ceed, &user_hipcc));
+    CeedDebug(ceed, "Attempting to detect user specified HIPCC compiler\nUser HIPCC compiler: %s\n", user_hipcc);
+
+    // Check if valid HIPCC
+    result.is_success = false;
+    if (user_hipcc && *user_hipcc != '\0') {
+      CeedDebug(ceed, "Checking user HIPCC compiler...");
+      CeedCallBackend(CeedCallSystemUnchecked(ceed, std::string(user_hipcc) + " --version", "checking user HIPCC compiler", result));
+    }
+    if (result.is_success) {
+      CeedDebug(ceed, "User specified HIPCC compiler is valid\n");
+      CeedCallBackend(CeedStringAllocCopy(user_hipcc, &ceed_data->hipcc));
+    } else {
+      // LCOV_EXCL_START
+      CeedDebug(ceed, "Could not invoke user specified HIPCC compiler\n");
+      // LCOV_EXCL_STOP
+    }
+  }
+  // Default to hipcc
+  if (!ceed_data->hipcc) {
+    // LCOV_EXCL_START
+    std::string hipcc_default = std::string(CeedHipDir) + "/bin/hipcc";
+
+    CeedDebug(ceed, "Default HIPCC compiler: %s\n", hipcc_default.c_str());
+    CeedDebug(ceed, "Checking default HIPCC compiler...");
+    CeedCallBackend(CeedCallSystemUnchecked(ceed, hipcc_default + " --version", "checking default HIPCC compiler", result));
+    if (result.is_success) {
+      CeedDebug(ceed, "Default HIPCC compiler is valid\n");
+      CeedCallBackend(CeedStringAllocCopy(hipcc_default.c_str(), &ceed_data->hipcc));
+    }
+    // LCOV_EXCL_STOP
+  }
+  *hipcc_out = ceed_data->hipcc;
+  return CEED_ERROR_SUCCESS;
+}
+
 static inline int CeedJitGetOpts_Hip(Ceed ceed, const char ***opts, int *num_opts) {
   // Standard options
 #if CEED_HIP_USE_CHIPSTAR
@@ -54,8 +104,7 @@ static inline int CeedJitGetOpts_Hip(Ceed ceed, const char ***opts, int *num_opt
 
     CeedCallBackend(CeedGetData(ceed, (void **)&ceed_data));
     CeedCallHip(ceed, hipGetDeviceProperties(&prop, ceed_data->device_id));
-    std::string arch_arg = "--gpu-architecture=" + std::string(prop.gcnArchName);
-
+    std::string arch_arg = "--offload-arch=" + std::string(prop.gcnArchName);
     CeedCallBackend(CeedStringAllocCopy(arch_arg.c_str(), (char **)&(*opts)[1]));
   }
   CeedCallBackend(CeedStringAllocCopy("-munsafe-fp-atomics", (char **)&(*opts)[2]));
@@ -104,8 +153,6 @@ static inline int CeedJitGetOpts_Hip(Ceed ceed, const char ***opts, int *num_opt
 //------------------------------------------------------------------------------
 static int CeedCompileCore_Hip(Ceed ceed, const char *source, const char *name, const bool throw_error, bool *is_compile_good, hipModule_t *module,
                                const CeedInt num_defines, va_list args) {
-  size_t             ptx_size;
-  char              *ptx;
   const char       **opts;
   int                num_opts;
   hiprtcProgram      prog;
@@ -188,6 +235,82 @@ static int CeedCompileCore_Hip(Ceed ceed, const char *source, const char *name, 
   // Get compile options
   CeedCallBackend(CeedJitGetOpts_Hip(ceed, &opts, &num_opts));
 
+  std::string hipcc_opts_str;
+
+  // Add flags to source
+  code << "\n";
+  code << "volatile const char *__ceed_compile_options[] = {\n";
+  for (CeedInt i = 0; i < num_opts; i++) {
+    code << "  \"" << opts[i] << "\",\n";
+    hipcc_opts_str += " " + std::string(opts[i]);
+  }
+  code << "};\n";
+  code << "volatile const char *__hip_version = \"" CEED_STRINGIFY(HIP_VERSION) "\";\n";
+
+  int major, minor;
+
+  CeedCallHiprtc(ceed, hiprtcVersion(&major, &minor));
+  code << "volatile const char *__hiprtc_version = \"" << major << "." << minor << "\";\n";
+
+  std::string code_str = code.str();
+  std::string hipbin_path;
+  std::size_t source_hash;
+  std::string extension = ".hsaco";
+
+  // Check for in-memory/disk cache
+  {
+    const std::vector<char> *binary = NULL;
+
+    CeedCall(CeedJitCacheFindHot(ceed, code_str, &binary, &source_hash));
+
+    // Check disk cache
+    if (!binary) {
+      CeedCallSystemResult result;
+      const char          *hipcc;
+
+      CeedCallBackend(CeedGetHipcc_Hip(ceed, &hipcc));
+
+      // Check if identical file has been compiled
+      if (hipcc) {
+        // -E: preprocess only
+        // -P: exclude line info (needed to support different filenames)
+        // -x c++: don't include cuda_runtime.h (instead use cuda version as tracker)
+        CeedCallSystemResult result;
+        std::string          command = std::string(hipcc) + hipcc_opts_str + " -x c++ -E -P - -o -";
+
+        CeedCallBackend(CeedCallSystem(ceed, command, "JiT preprocess function source into memory", code_str, result));
+
+        // Search cache with preprocessed source
+        CeedCallBackend(CeedJitCacheFind(ceed, source_hash, result.output, name, extension, hipbin_path, &binary));
+      }
+    }
+    if (binary) {
+      // Load module from final binary
+      for (CeedInt i = 0; i < num_opts; i++) CeedCallBackend(CeedFree(&opts[i]));
+      CeedCallBackend(CeedFree(&opts));
+
+      int load_result = hipModuleLoadData(module, binary->data());
+
+      *is_compile_good = load_result == 0;
+      if (!*is_compile_good) {
+        // LCOV_EXCL_START
+        bool should_error_on_failure;
+
+        CeedCallBackend(CeedGetJitErrorOnFailure(ceed, &should_error_on_failure));
+        if (throw_error || should_error_on_failure) {
+          return CeedError(ceed, CEED_ERROR_BACKEND, "Failed to load module data");
+        } else {
+          CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- COMPILE ERROR DETECTED ----------\n");
+          CeedDebug(ceed, "Error: Failed to load module data");
+          CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- BACKEND MAY FALLBACK ----------\n");
+          return CEED_ERROR_SUCCESS;
+        }
+        // LCOV_EXCL_STOP
+      }
+      return CEED_ERROR_SUCCESS;
+    }
+  }
+
   // Create Program
   CeedCallHiprtc(ceed, hiprtcCreateProgram(&prog, code.str().c_str(), NULL, 0, NULL, NULL));
 
@@ -234,12 +357,15 @@ static int CeedCompileCore_Hip(Ceed ceed, const char *source, const char *name, 
     // LCOV_EXCL_STOP
   }
 
-  CeedCallHiprtc(ceed, hiprtcGetCodeSize(prog, &ptx_size));
-  CeedCallBackend(CeedMalloc(ptx_size, &ptx));
-  CeedCallHiprtc(ceed, hiprtcGetCode(prog, ptx));
+  std::vector<char> binary;
+  size_t            bin_size;
+
+  CeedCallHiprtc(ceed, hiprtcGetCodeSize(prog, &bin_size));
+  binary.resize(bin_size);
+  CeedCallHiprtc(ceed, hiprtcGetCode(prog, binary.data()));
   CeedCallHiprtc(ceed, hiprtcDestroyProgram(&prog));
-  CeedCallHip(ceed, hipModuleLoadData(module, ptx));
-  CeedCallBackend(CeedFree(&ptx));
+  CeedCallHip(ceed, hipModuleLoadData(module, binary.data()));
+  CeedCallBackend(CeedJitCacheSet(ceed, source_hash, hipbin_path, std::move(binary)));
   return CEED_ERROR_SUCCESS;
 }
 
