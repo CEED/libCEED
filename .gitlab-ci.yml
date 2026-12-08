@@ -383,6 +383,71 @@ noether-cuda:
     reports:
       junit: build/*.junit
 
+# ----------------------------------------------------------------------------------------
+# CUDA backends, Clang compilation
+# ----------------------------------------------------------------------------------------
+noether-cuda-clang:
+  stage: test:gpu-and-float
+  tags:
+    - cuda
+  interruptible: true
+  before_script:
+    # Environment
+    - export COVERAGE=1 CC=gcc-16 CXX=g++-16 FC= NVCC=nvcc GCOV=gcov-16
+    - export CEED_CUDA_CLANG_CXX=clang++-22
+    - export CEED_JIT_ERROR_ON_FAILURE=1 CEED_CACHE_BASE_DIR=$PWD/temp
+    - export NPROC_POOL=4 NPROC_CPU=$(nproc) NPROC_GPU=$(($(nproc)<8?$(nproc):8))
+    - echo "-------------- nproc ---------------" && echo "NPROC_CPU" $NPROC_CPU && echo "NPROC_GPU" $NPROC_GPU
+    - echo "-------------- CC ------------------" && $CC --version
+    - echo "-------------- CXX -----------------" && $CXX --version
+    - echo "-------------- NVCC ----------------" && $NVCC --version
+    - echo "-------------- GCOV ----------------" && $GCOV --version
+    - echo "GCOV=$GCOV" > job.env
+    # ASAN
+    - echo "-------------- ASAN ----------------"
+    - export ASAN=1 AFLAGS="-fsanitize=address -fsanitize=leak" ASAN_OPTIONS=protect_shadow_gap=0
+    - echo $AFLAGS
+    # Libraries for backends
+    # -- MAGMA from dev branch
+    - echo "-------------- MAGMA ---------------"
+    - export MAGMA_DIR=/projects/MAGMA && git -C $MAGMA_DIR -c safe.directory=$MAGMA_DIR describe
+  script:
+    - rm -f .SUCCESS
+    # libCEED
+    - make configure OPT='-g -O0 -fno-inline -march=native -ffp-contract=fast' CUDA_DIR=/usr/local/cuda-13 CUTLASS_DIR=/projects/cutlass
+    - echo "-------------- libCEED -------------" && make info
+    - BACKENDS_GPU_FULL=$(make info-backends | grep -o '/gpu[^ ]*' | tr '\n' ' ')
+    - echo "-------------- BACKENDS_GPU_FULL --------" && echo $BACKENDS_GPU_FULL
+    - BACKENDS_GPU_PARTIAL=$(MAGMA_DIR= make info-backends | grep -o '/gpu[^ ]*' | tr '\n' ' ')
+    - echo "-------------- BACKENDS_GPU_PARTIAL --------" && echo $BACKENDS_GPU_PARTIAL
+    - make clean
+    - echo "-------------- core tests ----------"
+    #    Note: PETSC_DIR is set by default in GitLab runner env, unsetting to isolate core tests
+    - export PETSC_DIR= PETSC_ARCH=
+    # Run only operator tests for ASAN
+    - MAGMA_DIR= make -k -j$((NPROC_GPU / NPROC_POOL)) BACKENDS="$BACKENDS_GPU_PARTIAL" JUNIT_BATCH="cuda" junit search=t50
+    # Rebuild without ASAN
+    - unset ASAN AFLAGS ASAN_OPTIONS
+    # Clean and rerun for coverage
+    - make clean
+    # Note: Cannot build MAGMA with 'pedantic'
+    - PEDANTIC=1 MAGMA_DIR=           make -k -j$NPROC_CPU -l$NPROC_CPU
+    - PEDANTIC=  MAGMA_DIR=$MAGMA_DIR make -k -j$NPROC_CPU -l$NPROC_CPU
+    - make -k -j$((NPROC_GPU / NPROC_POOL)) BACKENDS="$BACKENDS_GPU_FULL" JUNIT_BATCH="cuda" junit search=t5
+    # Coverage
+    - lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
+    # Load the virtual environment with codecovcli
+    - source /projects/.venv_libceed_ci/bin/activate
+    - export GIT_BRANCH=$CI_COMMIT_REF_NAME
+    - export CODECOV_NAME=$CI_JOB_NAME
+    - codecov-cli --verbose upload-coverage -f coverage.info --git-service github -t "${CODECOV_ACCESS_TOKEN}" --plugin noop --slug CEED/libCEED -B "${GIT_BRANCH}" -C "${CI_COMMIT_SHA}" -n "${CODECOV_NAME}"
+    # Report status
+    - touch .SUCCESS
+  artifacts:
+    paths:
+      - build/*.junit
+    reports:
+      junit: build/*.junit
 
 # ----------------------------------------------------------------------------------------
 # ROCm backends
