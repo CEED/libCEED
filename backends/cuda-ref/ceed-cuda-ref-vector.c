@@ -286,9 +286,11 @@ static int CeedVectorCopyStrided_Cuda(CeedVector vec, CeedSize start, CeedSize s
     CeedCallBackend(CeedHostCopyStrided_Cuda(impl->h_array, start, stop, step, copy_array));
     CeedCallBackend(CeedVectorRestoreArray(vec_copy, &copy_array));
     impl->d_array = NULL;
+    // LCOV_EXCL_START
   } else {
     return CeedError(CeedVectorReturnCeed(vec), CEED_ERROR_BACKEND, "CeedVector must have valid data set");
   }
+  // LCOV_EXCL_STOP
   return CEED_ERROR_SUCCESS;
 }
 
@@ -372,9 +374,11 @@ static int CeedVectorSetValueStrided_Cuda(CeedVector vec, CeedSize start, CeedSi
   } else if (impl->h_array) {
     CeedCallBackend(CeedHostSetValueStrided_Cuda(impl->h_array, start, stop, step, val));
     impl->d_array = NULL;
+    // LCOV_EXCL_START
   } else {
     return CeedError(CeedVectorReturnCeed(vec), CEED_ERROR_BACKEND, "CeedVector must have valid data set");
   }
+  // LCOV_EXCL_STOP
   return CEED_ERROR_SUCCESS;
 }
 
