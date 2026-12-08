@@ -181,7 +181,14 @@ static int CeedGetLLVMCXX_Cuda(Ceed ceed, const char **cxx_out) {
 // Build array of JIT flags
 //------------------------------------------------------------------------------
 static inline int CeedJitGetOpts_NVRTC(Ceed ceed, const char ***opts, int *num_opts) {
-  int opts_count = 3;
+  bool warn_double = false;
+
+#ifdef CEED_SCALAR_IS_FP32
+  CeedCallBackend(CeedGetCudaErrorOnDoublePrecisionUse(ceed, &warn_double));
+#endif
+  // NVRTC only emits SASS, and so runs ptxas, since CUDA 11.1
+  warn_double    = warn_double && CUDA_VERSION >= 11010;
+  int opts_count = warn_double ? 7 : 3;
 
   // Standard options
   CeedCallBackend(CeedCalloc(opts_count, opts));
@@ -207,6 +214,13 @@ static inline int CeedJitGetOpts_NVRTC(Ceed ceed, const char ***opts, int *num_o
     CeedCallBackend(CeedStringAllocCopy(arch_arg.c_str(), (char **)&(*opts)[1]));
   }
   CeedCallBackend(CeedStringAllocCopy("-Dint32_t=int", (char **)&(*opts)[2]));
+  // In single precision, a double precision instruction in a kernel is a compile error
+  if (warn_double) {
+    CeedCallBackend(CeedStringAllocCopy("-Xptxas", (char **)&(*opts)[3]));
+    CeedCallBackend(CeedStringAllocCopy("-Werror", (char **)&(*opts)[4]));
+    CeedCallBackend(CeedStringAllocCopy("-Xptxas", (char **)&(*opts)[5]));
+    CeedCallBackend(CeedStringAllocCopy("--warn-on-double-precision-use", (char **)&(*opts)[6]));
+  }
   *num_opts = opts_count;
   return CEED_ERROR_SUCCESS;
 }

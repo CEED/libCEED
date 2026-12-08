@@ -13,6 +13,13 @@ Users wishing to set {code}`CeedScalar` to single precision should edit `include
 to include {code}`ceed-f32.h` instead, then recompile the library.
 Tests can be run using `make test FC=` because the Fortran tests do not support single precision at this time.
 
+## User QFunction Source
+
+GPU JiT compilers may need additional information to avoid emitting double precision instructions when handling numerical literals.
+Users should cast numerical literals in their QFunction source files to a {code}`(CeedScalar)` to avoid double precision instructions when running in single precision.
+Omitting these casts may result in performance degradation, such as on hardware with no native double precision support.
+In a single precision build, setting {code}`CEED_CUDA_ERROR_ON_DOUBLE_PRECISION_USE=1` makes the `/gpu/cuda/*` backends compile JiT kernels with `-Xptxas -Werror -Xptxas --warn-on-double-precision-use`, so a kernel that uses double precision fails to compile. libCEED's CI sets it to catch these literals.
+
 ## Language-Specific Notes
 
  - **C**: {code}`CEED_SCALAR_TYPE` will be defined to match one of the values of the {code}`CeedScalarType` {code}`enum`, and can be used for compile-time checking of {code}`CeedScalar`'s type; see, e.g., {code}`tests/t314-basis.c`.

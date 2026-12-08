@@ -26,9 +26,9 @@ extern "C" __global__ void CurlOrientedNoTranspose(const CeedInt *__restrict__ i
 
     for (CeedInt comp = 0; comp < RSTR_NUM_COMP; comp++) {
       CeedScalar value = 0.0;
-      value += loc_node > 0 ? u[ind_dl + comp * RSTR_COMP_STRIDE] * curl_orient_dl : 0.0;
+      value += loc_node > 0 ? u[ind_dl + comp * RSTR_COMP_STRIDE] * curl_orient_dl : (CeedScalar)0.0;
       value += u[ind_d + comp * RSTR_COMP_STRIDE] * curl_orient_d;
-      value += loc_node < (RSTR_ELEM_SIZE - 1) ? u[ind_du + comp * RSTR_COMP_STRIDE] * curl_orient_du : 0.0;
+      value += loc_node < (RSTR_ELEM_SIZE - 1) ? u[ind_du + comp * RSTR_COMP_STRIDE] * curl_orient_du : (CeedScalar)0.0;
       v[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] = value;
     }
   }
@@ -51,9 +51,9 @@ extern "C" __global__ void CurlOrientedUnsignedNoTranspose(const CeedInt *__rest
 
     for (CeedInt comp = 0; comp < RSTR_NUM_COMP; comp++) {
       CeedScalar value = 0.0;
-      value += loc_node > 0 ? u[ind_dl + comp * RSTR_COMP_STRIDE] * curl_orient_dl : 0.0;
+      value += loc_node > 0 ? u[ind_dl + comp * RSTR_COMP_STRIDE] * curl_orient_dl : (CeedScalar)0.0;
       value += u[ind_d + comp * RSTR_COMP_STRIDE] * curl_orient_d;
-      value += loc_node < (RSTR_ELEM_SIZE - 1) ? u[ind_du + comp * RSTR_COMP_STRIDE] * curl_orient_du : 0.0;
+      value += loc_node < (RSTR_ELEM_SIZE - 1) ? u[ind_du + comp * RSTR_COMP_STRIDE] * curl_orient_du : (CeedScalar)0.0;
       v[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] = value;
     }
   }
@@ -69,16 +69,16 @@ extern "C" __global__ void CurlOrientedTranspose(const CeedInt *__restrict__ ind
     const CeedInt  ind            = indices[node];
     const CeedInt  loc_node       = node % RSTR_ELEM_SIZE;
     const CeedInt  elem           = node / RSTR_ELEM_SIZE;
-    const CeedInt8 curl_orient_du = loc_node > 0 ? curl_orients[3 * node - 1] : 0.0;
+    const CeedInt8 curl_orient_du = loc_node > 0 ? curl_orients[3 * node - 1] : 0;
     const CeedInt8 curl_orient_d  = curl_orients[3 * node + 1];
-    const CeedInt8 curl_orient_dl = loc_node < (RSTR_ELEM_SIZE - 1) ? curl_orients[3 * node + 3] : 0.0;
+    const CeedInt8 curl_orient_dl = loc_node < (RSTR_ELEM_SIZE - 1) ? curl_orients[3 * node + 3] : 0;
 
     for (CeedInt comp = 0; comp < RSTR_NUM_COMP; comp++) {
       CeedScalar value = 0.0;
-      value += loc_node > 0 ? u[loc_node - 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_du : 0.0;
+      value += loc_node > 0 ? u[loc_node - 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_du : (CeedScalar)0.0;
       value += u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_d;
-      value +=
-          loc_node < (RSTR_ELEM_SIZE - 1) ? u[loc_node + 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_dl : 0.0;
+      value += loc_node < (RSTR_ELEM_SIZE - 1) ? u[loc_node + 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_dl
+                                               : (CeedScalar)0.0;
       atomicAdd(&v[ind + comp * RSTR_COMP_STRIDE], value);
     }
   }
@@ -100,15 +100,17 @@ extern "C" __global__ void CurlOrientedTranspose(const CeedInt *__restrict__ l_v
       const CeedInt  t_ind          = t_indices[j];
       const CeedInt  loc_node       = t_ind % RSTR_ELEM_SIZE;
       const CeedInt  elem           = t_ind / RSTR_ELEM_SIZE;
-      const CeedInt8 curl_orient_du = loc_node > 0 ? curl_orients[3 * t_ind - 1] : 0.0;
+      const CeedInt8 curl_orient_du = loc_node > 0 ? curl_orients[3 * t_ind - 1] : 0;
       const CeedInt8 curl_orient_d  = curl_orients[3 * t_ind + 1];
-      const CeedInt8 curl_orient_dl = loc_node < (RSTR_ELEM_SIZE - 1) ? curl_orients[3 * t_ind + 3] : 0.0;
+      const CeedInt8 curl_orient_dl = loc_node < (RSTR_ELEM_SIZE - 1) ? curl_orients[3 * t_ind + 3] : 0;
 
       for (CeedInt comp = 0; comp < RSTR_NUM_COMP; comp++) {
-        value[comp] += loc_node > 0 ? u[loc_node - 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_du : 0.0;
-        value[comp] += u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_d;
         value[comp] +=
-            loc_node < (RSTR_ELEM_SIZE - 1) ? u[loc_node + 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_dl : 0.0;
+            loc_node > 0 ? u[loc_node - 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_du : (CeedScalar)0.0;
+        value[comp] += u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_d;
+        value[comp] += loc_node < (RSTR_ELEM_SIZE - 1)
+                           ? u[loc_node + 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_dl
+                           : (CeedScalar)0.0;
       }
     }
 
@@ -127,16 +129,16 @@ extern "C" __global__ void CurlOrientedUnsignedTranspose(const CeedInt *__restri
     const CeedInt  loc_node       = node % RSTR_ELEM_SIZE;
     const CeedInt  elem           = node / RSTR_ELEM_SIZE;
     const CeedInt  ind            = indices[node];
-    const CeedInt8 curl_orient_du = loc_node > 0 ? abs(curl_orients[3 * node - 1]) : 0.0;
+    const CeedInt8 curl_orient_du = loc_node > 0 ? abs(curl_orients[3 * node - 1]) : 0;
     const CeedInt8 curl_orient_d  = abs(curl_orients[3 * node + 1]);
-    const CeedInt8 curl_orient_dl = loc_node < (RSTR_ELEM_SIZE - 1) ? abs(curl_orients[3 * node + 3]) : 0.0;
+    const CeedInt8 curl_orient_dl = loc_node < (RSTR_ELEM_SIZE - 1) ? abs(curl_orients[3 * node + 3]) : 0;
 
     for (CeedInt comp = 0; comp < RSTR_NUM_COMP; comp++) {
       CeedScalar value = 0.0;
-      value += loc_node > 0 ? u[loc_node - 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_du : 0.0;
+      value += loc_node > 0 ? u[loc_node - 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_du : (CeedScalar)0.0;
       value += u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_d;
-      value +=
-          loc_node < (RSTR_ELEM_SIZE - 1) ? u[loc_node + 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_dl : 0.0;
+      value += loc_node < (RSTR_ELEM_SIZE - 1) ? u[loc_node + 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_dl
+                                               : (CeedScalar)0.0;
       atomicAdd(&v[ind + comp * RSTR_COMP_STRIDE], value);
     }
   }
@@ -158,15 +160,17 @@ extern "C" __global__ void CurlOrientedUnsignedTranspose(const CeedInt *__restri
       const CeedInt  t_ind          = t_indices[j];
       const CeedInt  loc_node       = t_ind % RSTR_ELEM_SIZE;
       const CeedInt  elem           = t_ind / RSTR_ELEM_SIZE;
-      const CeedInt8 curl_orient_du = loc_node > 0 ? abs(curl_orients[3 * t_ind - 1]) : 0.0;
+      const CeedInt8 curl_orient_du = loc_node > 0 ? abs(curl_orients[3 * t_ind - 1]) : 0;
       const CeedInt8 curl_orient_d  = abs(curl_orients[3 * t_ind + 1]);
-      const CeedInt8 curl_orient_dl = loc_node < (RSTR_ELEM_SIZE - 1) ? abs(curl_orients[3 * t_ind + 3]) : 0.0;
+      const CeedInt8 curl_orient_dl = loc_node < (RSTR_ELEM_SIZE - 1) ? abs(curl_orients[3 * t_ind + 3]) : 0;
 
       for (CeedInt comp = 0; comp < RSTR_NUM_COMP; comp++) {
-        value[comp] += loc_node > 0 ? u[loc_node - 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_du : 0.0;
-        value[comp] += u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_d;
         value[comp] +=
-            loc_node < (RSTR_ELEM_SIZE - 1) ? u[loc_node + 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_dl : 0.0;
+            loc_node > 0 ? u[loc_node - 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_du : (CeedScalar)0.0;
+        value[comp] += u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_d;
+        value[comp] += loc_node < (RSTR_ELEM_SIZE - 1)
+                           ? u[loc_node + 1 + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * curl_orient_dl
+                           : (CeedScalar)0.0;
       }
     }
 

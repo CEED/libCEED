@@ -21,7 +21,8 @@ extern "C" __global__ void OrientedNoTranspose(const CeedInt *__restrict__ indic
     const CeedInt elem     = node / RSTR_ELEM_SIZE;
 
     for (CeedInt comp = 0; comp < RSTR_NUM_COMP; comp++) {
-      v[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] = u[ind + comp * RSTR_COMP_STRIDE] * (orient ? -1.0 : 1.0);
+      v[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] =
+          u[ind + comp * RSTR_COMP_STRIDE] * (orient ? (CeedScalar)-1.0 : (CeedScalar)1.0);
     }
   }
 }
@@ -40,7 +41,7 @@ extern "C" __global__ void OrientedTranspose(const CeedInt *__restrict__ indices
 
     for (CeedInt comp = 0; comp < RSTR_NUM_COMP; comp++) {
       atomicAdd(&v[ind + comp * RSTR_COMP_STRIDE],
-                u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * (orient ? -1.0 : 1.0));
+                u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * (orient ? (CeedScalar)-1.0 : (CeedScalar)1.0));
     }
   }
 }
@@ -64,7 +65,7 @@ extern "C" __global__ void OrientedTranspose(const CeedInt *__restrict__ l_vec_i
       const CeedInt elem     = t_ind / RSTR_ELEM_SIZE;
 
       for (CeedInt comp = 0; comp < RSTR_NUM_COMP; comp++) {
-        value[comp] += u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * (orient ? -1.0 : 1.0);
+        value[comp] += u[loc_node + comp * RSTR_ELEM_SIZE * RSTR_NUM_ELEM + elem * RSTR_ELEM_SIZE] * (orient ? (CeedScalar)-1.0 : (CeedScalar)1.0);
       }
     }
 
