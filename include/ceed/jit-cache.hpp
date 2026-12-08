@@ -151,6 +151,20 @@ inline int CeedJitCacheGetPath(Ceed ceed, std::size_t hash, const std::string &k
 }  // namespace internal
 }  // namespace ceed
 
+inline int CeedJitCacheGetTemporaryPath(Ceed ceed, std::size_t hash, const std::string &kernel_name, const std::string &extension,
+                                        std::string &path) {
+  const char         *cache_dir;
+  std::stringstream   path_stream;
+  const pid_t         pid       = getpid();
+  const std::uint32_t thread_id = ceed::internal::CeedGetThreadId();
+
+  CeedCall(CeedGetCacheDir(ceed, &cache_dir));
+  path_stream << std::string(cache_dir) << "/.tmp_" << kernel_name << '.' << std::hex << hash << '.' << pid << '.' << thread_id << '.' << extension;
+  CeedCall(CeedRestoreCacheDir(ceed, &cache_dir));
+  path = path_stream.str();
+  return CEED_ERROR_SUCCESS;
+}
+
 // LCOV_EXCL_START
 /**
   @brief Write JiT source path for debugging purposes, file is unique across process, thread, and calls to this function
@@ -248,7 +262,7 @@ inline int CeedJitCacheFind(Ceed ceed, std::size_t source_hash, const std::strin
   bool file_exists = (stat(path.c_str(), &buffer) == 0);
 
   if (file_exists) {
-    bool              is_binary = extension == "cubin" || extension == "hsaco" || extension == "so";
+    bool              is_binary = extension == "clang.cubin" || extension == "cubin" || extension == "hsaco" || extension == "so";
     std::ifstream     in_stream = is_binary ? std::ifstream(path, std::ios::binary) : std::ifstream(path);
     std::vector<char> buf(std::istreambuf_iterator<char>(in_stream), {});
 
@@ -259,7 +273,7 @@ inline int CeedJitCacheFind(Ceed ceed, std::size_t source_hash, const std::strin
       state.hot_to_disk[source_hash] = hash;
       *binary                        = state.binaries[hash].get();
     }
-    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- USING JiT BINARY CACHED ON DISK: %s ----------\n", kernel_name.c_str());
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- USING JiT BINARY CACHED ON DISK: %s ----------", kernel_name.c_str());
     CeedDebug(ceed, "Entry file (%s): %s (hash: %zu)", is_binary ? "binary" : "utf-8", path.c_str(), hash);
   }
   return CEED_ERROR_SUCCESS;
@@ -288,22 +302,14 @@ inline int CeedJitCacheSet(Ceed ceed, std::size_t source_hash, const std::string
     std::lock_guard<std::mutex> lock(state.mutex);
     struct stat                 buffer;
     bool                        file_exists = (stat(path.c_str(), &buffer) == 0);
-    bool                        is_binary   = extension == "cubin" || extension == "hsaco" || extension == "so";
+    bool                        is_binary   = extension == "clang.cubin" || extension == "cubin" || extension == "hsaco" || extension == "so";
 
     // Check within the lock to make sure only one thread writes
     if (!file_exists) {
-      std::stringstream filename_stream;
-      {
-        const char         *dir;
-        const pid_t         pid       = getpid();
-        const std::uint32_t thread_id = ceed::internal::CeedGetThreadId();
+      std::string filename_tmp;
 
-        CeedCallBackend(CeedGetCacheDir(ceed, &dir));
-        filename_stream << std::string(dir) << "/.tmp_" << name << '.' << std::hex << hash << '.' << pid << '.' << thread_id << '.' << extension;
-        CeedCallBackend(CeedRestoreCacheDir(ceed, &dir));
-      }
-      const std::string filename_tmp = filename_stream.str();
-      std::ofstream     out_stream   = is_binary ? std::ofstream(filename_tmp, std::ios::binary) : std::ofstream(filename_tmp);
+      CeedCallBackend(CeedJitCacheGetTemporaryPath(ceed, hash, name, extension, filename_tmp));
+      std::ofstream out_stream = is_binary ? std::ofstream(filename_tmp, std::ios::binary) : std::ofstream(filename_tmp);
 
       out_stream.write(binary.data(), binary.size());
 

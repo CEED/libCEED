@@ -255,7 +255,7 @@ static inline int CeedJitGetOpts_NVCC(Ceed ceed, const char ***opts, int *num_op
   return CEED_ERROR_SUCCESS;
 }
 
-static inline int CeedJitGetOpts_Clang(Ceed ceed, const char ***opts, int *num_opts) {
+static inline int CeedJitGetOpts_LLVM(Ceed ceed, const char ***opts, int *num_opts) {
   int opts_count = 4;
 
   // Standard options
@@ -277,6 +277,33 @@ static inline int CeedJitGetOpts_Clang(Ceed ceed, const char ***opts, int *num_o
     CeedCallBackend(CeedStringAllocCopy(arch_arg.c_str(), (char **)&(*opts)[2]));
   }
   CeedCallBackend(CeedStringAllocCopy("--cuda-device-only", (char **)&(*opts)[3]));
+  *num_opts = opts_count;
+  return CEED_ERROR_SUCCESS;
+}
+
+static inline int CeedJitGetOpts_Clang(Ceed ceed, const char ***opts, int *num_opts) {
+  int opts_count = 5;
+
+  // Standard options
+  CeedCallBackend(CeedCalloc(opts_count, opts));
+  {
+    std::string cuda_path_arg = "--cuda-path=" + std::string(CeedCudaDir);
+
+    CeedCallBackend(CeedStringAllocCopy(cuda_path_arg.c_str(), (char **)&(*opts)[0]));
+  }
+  CeedCallBackend(CeedStringAllocCopy(CeedDebugFlag(ceed) ? "-g" : "-DNDEBUG", (char **)&(*opts)[1]));
+  {
+    Ceed_Cuda            *ceed_data;
+    struct cudaDeviceProp prop;
+
+    CeedCallBackend(CeedGetData(ceed, &ceed_data));
+    CeedCallCuda(ceed, cudaGetDeviceProperties(&prop, ceed_data->device_id));
+    std::string arch_arg = "--cuda-gpu-arch=sm_" + std::to_string(prop.major) + std::to_string(prop.minor);
+
+    CeedCallBackend(CeedStringAllocCopy(arch_arg.c_str(), (char **)&(*opts)[2]));
+  }
+  CeedCallBackend(CeedStringAllocCopy("--cuda-device-only", (char **)&(*opts)[3]));
+  CeedCallBackend(CeedStringAllocCopy("-O3", (char **)&(*opts)[4]));
   *num_opts = opts_count;
   return CEED_ERROR_SUCCESS;
 }
@@ -331,11 +358,398 @@ using std::ifstream;
 using std::ofstream;
 using std::ostringstream;
 
+// NVRTC compiler driver
+static int CeedCompileCore_Cuda_NVRTC(Ceed ceed, const std::string &source, const std::string &name, const bool throw_error, bool *is_compile_good,
+                                      CUmodule *module) {
+  const char      **opts;
+  int               num_opts;
+  std::string       extension;
+  std::stringstream code(source, std::ios_base::in | std::ios_base::out | std::ios_base::ate);
+  nvrtcProgram      prog;
+
+#if CUDA_VERSION >= 11010
+  extension = "cubin";
+#else
+  extension = "ptx";
+#endif
+
+  // Get compile options
+  CeedCallBackend(CeedJitGetOpts_NVRTC(ceed, &opts, &num_opts));
+  CeedCallBackend(CeedJitGetAdditionalOpts_Ceed(ceed, &opts, &num_opts));
+
+  // Add flags to source
+  code << "\n";
+  code << "volatile const char *__ceed_compile_options[] = {\n";
+  for (CeedInt i = 0; i < num_opts; i++) {
+    code << "  \"" << opts[i] << "\",\n";
+  }
+  code << "};\n";
+  code << "volatile const char *__cuda_version = \"" CEED_STRINGIFY(CUDA_VERSION) "\";\n";
+
+  int major, minor;
+
+  CeedCallNvrtc(ceed, nvrtcVersion(&major, &minor));
+  code << "volatile const char *__nvrtc_version = \"" << major << "." << minor << "\";\n";
+
+  std::string code_str = code.str();
+  std::string ptx_path;
+  std::size_t source_hash;
+
+  // Write to disk in debug mode
+  if (CeedDebugFlag(ceed)) CeedCallBackend(CeedJitCacheWriteSource(ceed, code_str, name, "cu"));
+
+  // Check for in-memory/disk cache
+  {
+    const std::vector<char> *binary = NULL;
+
+    CeedCall(CeedJitCacheFindHot(ceed, code_str, &binary, &source_hash));
+
+    // Check disk cache
+    if (!binary) {
+      CeedCallSystemResult result;
+      const char          *nvcc;
+
+      CeedCallBackend(CeedGetNvcc_Cuda(ceed, &nvcc));
+
+      // Check if identical file has been compiled
+      if (nvcc) {
+        // Get NVCC opts
+        const char **nvcc_opts;
+        int          num_nvcc_opts;
+        std::string  nvcc_opts_str = " ";
+
+        CeedCallBackend(CeedJitGetOpts_NVCC(ceed, &nvcc_opts, &num_nvcc_opts));
+        CeedCallBackend(CeedJitGetAdditionalOpts_Ceed(ceed, &nvcc_opts, &num_nvcc_opts));
+        for (CeedInt i = 0; i < num_nvcc_opts; i++) nvcc_opts_str += std::string(nvcc_opts[i]) + " ";
+
+        // -E: preprocess only
+        // -P: exclude line info (needed to support different filenames)
+        // -x c++: don't include cuda_runtime.h (instead use cuda version as tracker)
+        CeedCallSystemResult result;
+        std::string          command = std::string(nvcc) + nvcc_opts_str + " -x c++ -E --compiler-options=-P - -o -";
+
+        CeedCallBackend(CeedCallSystem(ceed, command, "JiT preprocess function source into memory", code_str, result));
+        for (CeedInt i = 0; i < num_nvcc_opts; i++) CeedCallBackend(CeedFree(&nvcc_opts[i]));
+        CeedCallBackend(CeedFree(&nvcc_opts));
+
+        // Search cache with preprocessed source
+        CeedCallBackend(CeedJitCacheFind(ceed, source_hash, result.output, name, extension, ptx_path, &binary));
+      }
+    }
+    if (binary) {
+      // Load module from final PTX
+      int load_result = cuModuleLoadData(module, binary->data());
+
+      if (load_result == 0) {
+        for (CeedInt i = 0; i < num_opts; i++) CeedCallBackend(CeedFree(&opts[i]));
+        CeedCallBackend(CeedFree(&opts));
+        *is_compile_good = true;
+        return CEED_ERROR_SUCCESS;
+      }
+      // if failed to load, the cached binary must be bad
+      // we need to recompile and update it
+      CeedCallBackend(CeedJitCacheInvalidate(ceed, source_hash, ptx_path));
+    }
+  }
+
+  // Fallback to building the binary
+  CeedCallNvrtc(ceed, nvrtcCreateProgram(&prog, code_str.c_str(), NULL, 0, NULL, NULL));
+
+  // Compile kernel
+  if (CeedDebugFlag(ceed)) {
+    // LCOV_EXCL_START
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- ATTEMPTING TO COMPILE JIT SOURCE ----------\n");
+    CeedDebug(ceed, "Name:\n  %s\n", name.c_str());
+    CeedDebug(ceed, "Source:\n%s\n", code.str().c_str());
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JIT SOURCE ----------\n");
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- JiT COMPILER OPTIONS ----------\n");
+    for (CeedInt i = 0; i < num_opts; i++) CeedDebug(ceed, "Option %d: %s", i, opts[i]);
+    CeedDebug(ceed, "");
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JiT COMPILER OPTIONS ----------\n");
+    // LCOV_EXCL_STOP
+  }
+  nvrtcResult result = nvrtcCompileProgram(prog, num_opts, opts);
+
+  for (CeedInt i = 0; i < num_opts; i++) CeedCallBackend(CeedFree(&opts[i]));
+  CeedCallBackend(CeedFree(&opts));
+
+  *is_compile_good = result == NVRTC_SUCCESS;
+  if (!*is_compile_good) {
+    // LCOV_EXCL_START
+    char  *log;
+    size_t log_size;
+    bool   should_error_on_failure;
+
+    CeedCallNvrtc(ceed, nvrtcGetProgramLogSize(prog, &log_size));
+    CeedCallBackend(CeedMalloc(log_size, &log));
+    CeedCallNvrtc(ceed, nvrtcGetProgramLog(prog, log));
+    CeedCallBackend(CeedGetJitErrorOnFailure(ceed, &should_error_on_failure));
+    if (throw_error || should_error_on_failure) {
+      return CeedError(ceed, CEED_ERROR_BACKEND, "%s\n%s", nvrtcGetErrorString(result), log);
+    } else {
+      CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- COMPILE ERROR DETECTED ----------\n");
+      CeedDebug(ceed, "Error: %s\nCompile log:\n%s\n", nvrtcGetErrorString(result), log);
+      CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- BACKEND MAY FALLBACK ----------\n");
+      CeedCallBackend(CeedFree(&log));
+      CeedCallNvrtc(ceed, nvrtcDestroyProgram(&prog));
+      return CEED_ERROR_SUCCESS;
+    }
+    // LCOV_EXCL_STOP
+  }
+
+  std::vector<char> ptx;
+  std::size_t       ptx_size;
+
+#if CUDA_VERSION >= 11010
+  CeedCallNvrtc(ceed, nvrtcGetCUBINSize(prog, &ptx_size));
+  ptx.resize(ptx_size);
+  CeedCallNvrtc(ceed, nvrtcGetCUBIN(prog, ptx.data()));
+#else
+  CeedCallNvrtc(ceed, nvrtcGetPTXSize(prog, &ptx_size));
+  ptx.resize(ptx_size);
+  CeedCallNvrtc(ceed, nvrtcGetPTX(prog, ptx.data()));
+#endif
+  CeedCallNvrtc(ceed, nvrtcDestroyProgram(&prog));
+  CeedCallCuda(ceed, cuModuleLoadData(module, ptx.data()));
+  // Update cache
+  CeedCallBackend(CeedJitCacheSet(ceed, source_hash, ptx_path, std::move(ptx)));
+  return CEED_ERROR_SUCCESS;
+}
+
+// CUDA-Clang compiler driver
+static int CeedCompileCore_Cuda_Clang(Ceed ceed, const std::string &source, const std::string &name, const bool throw_error, bool *is_compile_good,
+                                      CUmodule *module) {
+  struct cudaDeviceProp    prop;
+  std::string              filename_ptx;
+  std::stringstream        code(source, std::ios_base::in | std::ios_base::out | std::ios_base::ate);
+  const char              *rust_toolchain;
+  const char             **rust_source_dirs     = nullptr;
+  int                      num_rust_source_dirs = 0;
+  std::vector<std::string> rust_dirs;
+  std::string              toolchain;
+  CeedCallSystemResult     result;
+
+  // Get rust crate directories
+  CeedCallBackend(CeedGetRustSourceRoots(ceed, &num_rust_source_dirs, &rust_source_dirs));
+  for (CeedInt i = 0; i < num_rust_source_dirs; i++) {
+    rust_dirs.push_back(rust_source_dirs[i]);
+  }
+  CeedCallBackend(CeedRestoreRustSourceRoots(ceed, &rust_source_dirs));
+  CeedCallBackend(CeedGetCudaRustupToolchain(ceed, &rust_toolchain));
+
+  // Compile Rust crate(s) needed
+  for (CeedInt i = 0; i < num_rust_source_dirs; i++) {
+    std::string command = "cargo +" + std::string(rust_toolchain) + " build --release --target nvptx64-nvidia-cuda --config " + rust_dirs[i] +
+                          "/.cargo/config.toml --manifest-path " + rust_dirs[i] + "/Cargo.toml";
+    CeedCallBackend(CeedCallSystem(ceed, command, "build Rust crate", result));
+  }
+
+  // Get Clang version
+  Ceed_Cuda *ceed_data;
+
+  CeedCallBackend(CeedGetData(ceed, &ceed_data));
+  const char *llvm_cxx;
+
+  CeedCallBackend(CeedGetLLVMCXX_Cuda(ceed, &llvm_cxx));
+  if (!llvm_cxx) {
+    // LCOV_EXCL_START
+    *is_compile_good = false;
+    if (throw_error) {
+      return CeedError(ceed, CEED_ERROR_BACKEND, "Failed to find LLVM compiler");
+    } else {
+      CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- COMPILE ERROR DETECTED ----------\n");
+      CeedDebug(ceed, "Error: Failed to find LLVM compiler");
+      CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- BACKEND MAY FALLBACK ----------\n");
+      return CEED_ERROR_SUCCESS;
+    }
+    // LCOV_EXCL_STOP
+  }
+
+  std::string opts_str = " ";
+  {
+    const char **opts;
+    int          num_opts;
+
+    // Get compile options
+    if (rust_dirs.size() > 0) {
+      CeedCallBackend(CeedJitGetOpts_LLVM(ceed, &opts, &num_opts));
+    } else {
+      CeedCallBackend(CeedJitGetOpts_Clang(ceed, &opts, &num_opts));
+    }
+    CeedCallBackend(CeedJitGetAdditionalOpts_Ceed(ceed, &opts, &num_opts));
+    for (CeedInt i = 0; i < num_opts; i++) opts_str += std::string(opts[i]) + " ";
+    // Add flags to source
+    code << "\n";
+    code << "volatile const char *__ceed_compile_options[] = {\n";
+    for (CeedInt i = 0; i < num_opts; i++) {
+      code << "  \"" << opts[i] << "\",\n";
+    }
+    code << "};\n";
+    for (CeedInt i = 0; i < num_opts; i++) CeedCallBackend(CeedFree(&opts[i]));
+    CeedCallBackend(CeedFree(&opts));
+  }
+  // Add cuda version to source
+  code << "volatile const char *__cuda_version = \"" CEED_STRINGIFY(CUDA_VERSION) "\";\n";
+  code << "\n";
+  // Add rust source roots, if any, to source
+  code << "volatile const char *__ceed_rust_source_roots[] = {\n";
+  for (const std::string &root : rust_dirs) {
+    code << "  \"" << root << "\",\n";
+  }
+  code << "};\n";
+
+  CeedCallBackend(CeedCallSystemUnchecked(ceed, std::string(llvm_cxx) + " --version", "getting LLVM version string", result));
+  std::replace(result.output.begin(), result.output.end(), '\n', ' ');
+  code << "volatile const char *__llvm_version = \"" << result.output << "\";\n";
+
+  std::string code_str = code.str();
+  std::string ptx_path;
+  std::size_t source_hash;
+  std::string extension = rust_dirs.size() > 0 ? "clang.ptx" : "clang.cubin";
+
+  if (CeedDebugFlag(ceed)) CeedCallBackend(CeedJitCacheWriteSource(ceed, code_str, name, "clang.cu"));
+  // Check for in-memory/disk cache
+  {
+    const std::vector<char> *binary = NULL;
+
+    CeedCall(CeedJitCacheFindHot(ceed, code_str, &binary, &source_hash));
+
+    // Check disk cache
+    if (!binary) {
+      // Check if identical file has been compiled
+      // -E: preprocess only
+      // -P: exclude line info (needed to support different filenames)
+      // -x c++: don't include cuda_runtime.h (instead use cuda version as tracker)
+      CeedCallSystemResult result;
+      std::string          command = std::string(llvm_cxx) + opts_str + "-x c++ -E -P - -o -";
+
+      CeedCallBackend(CeedCallSystem(ceed, command, "JiT preprocess function source into memory", code_str, result));
+
+      // Search cache with preprocessed source
+      CeedCallBackend(CeedJitCacheFind(ceed, source_hash, result.output, name, extension, ptx_path, &binary));
+    }
+    if (binary) {
+      // Load module from final PTX
+      int load_result = cuModuleLoadData(module, binary->data());
+
+      if (load_result == 0) {
+        *is_compile_good = true;
+        return CEED_ERROR_SUCCESS;
+      }
+      // if failed to load, the cached binary must be bad
+      // we need to recompile and update it
+      CeedCallBackend(CeedJitCacheInvalidate(ceed, source_hash, ptx_path));
+    }
+  }
+
+  if (CeedDebugFlag(ceed)) {
+    // LCOV_EXCL_START
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- ATTEMPTING TO COMPILE JIT SOURCE ----------\n");
+    CeedDebug(ceed, "Name:\n  %s\n", name.c_str());
+    CeedDebug(ceed, "Source:\n%s\n", code.str().c_str());
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JIT SOURCE ----------\n");
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- JiT COMPILER OPTIONS ----------\n");
+    CeedDebug(ceed, "%s", opts_str.c_str());
+    CeedDebug(ceed, "");
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JiT COMPILER OPTIONS ----------\n");
+    // LCOV_EXCL_STOP
+  }
+
+  CeedCallCuda(ceed, cudaGetDeviceProperties(&prop, ceed_data->device_id));
+
+  std::vector<char> binary;
+
+  // Compile wrapper kernel
+  if (rust_dirs.size() > 0) {
+    // Compile using Rust toolchain to enable LTO
+    std::string command = std::string(llvm_cxx) + opts_str + " -emit-llvm -x cuda -S - -o -";
+
+    CeedCallBackend(CeedCallSystem(ceed, command, "JiT kernel source", code_str, result));
+
+    // Find Rust's llvm-link tool and run it
+    command = "$(find $(rustup run " + std::string(rust_toolchain) +
+              " rustc --print sysroot) -name llvm-link) - --ignore-non-bitcode --internalize --only-needed -S ";
+    // Searches for .a files in Rust directory
+    // Note: Rust crate names may not match the folder they are in
+    // TODO: If libCEED switches to c++17, use std::filesystem here
+    for (CeedInt i = 0; i < num_rust_source_dirs; i++) {
+      std::string dir = rust_dirs[i] + "/target/nvptx64-nvidia-cuda/release";
+      DIR        *dp  = opendir(dir.c_str());
+
+      CeedCheck(dp != nullptr, ceed, CEED_ERROR_BACKEND, "Could not open directory: %s", dir.c_str());
+      struct dirent *entry;
+
+      // Find files ending in .a
+      while ((entry = readdir(dp)) != nullptr) {
+        std::string filename(entry->d_name);
+
+        if (filename.size() >= 2 && filename.substr(filename.size() - 2) == ".a") {
+          command += dir + "/" + filename + " ";
+        }
+      }
+      closedir(dp);
+    }
+    command += "-o -";
+
+    // Link, optimize, and compile final CUDA kernel
+    CeedCallBackend(CeedCallSystem(ceed, command, "link C and Rust source", result.output, result));
+    command = "$(find $(rustup run " + std::string(rust_toolchain) + " rustc --print sysroot) -name opt) --passes internalize,inline - -o - ";
+    CeedCallBackend(CeedCallSystem(ceed, command, "Optimize linked C and Rust source", result.output, result));
+    command = "$(find $(rustup run " + std::string(rust_toolchain) + " rustc --print sysroot) -name llc) -O3 -march=nvptx64 -mcpu=sm_" +
+              std::to_string(prop.major) + std::to_string(prop.minor) + " - -o -";
+    CeedCallBackend(CeedCallSystem(ceed, command, "compile final CUDA kernel to PTX", result.output, result));
+
+    // Store compiled PTX with NULL termination
+    binary = std::vector<char>{result.output.begin(), result.output.end()};
+    binary.emplace_back('\0');
+  } else {
+    // Avoid extra syscalls (and rust dependency) and just compile single source directly to CUBIN
+    std::string   temp_filename;
+    std::uint64_t hash;
+
+    CeedCallBackend(ceed::internal::CeedJitCacheFileGetParts(ptx_path, &hash, NULL, NULL));
+    CeedCallBackend(CeedJitCacheGetTemporaryPath(ceed, hash, name, extension, temp_filename));
+    std::string command = std::string(llvm_cxx) + opts_str + "-x cuda -c - -o " + temp_filename;
+
+    CeedCallBackend(CeedCallSystem(ceed, command, "Compile CUDA module to CUBIN", code_str, result));
+
+    // Read compiled CUBIN
+    ifstream ptxfile(temp_filename, std::ios::binary);
+    binary = std::vector<char>{std::istreambuf_iterator<char>(ptxfile), {}};
+
+    // Remove temporary file
+    int err = errno;
+
+    unlink(temp_filename.c_str());
+    errno = err;
+  }
+
+  // Load module from final PTX
+  CUresult load_result = cuModuleLoadData(module, binary.data());
+
+  *is_compile_good = load_result == CUDA_SUCCESS;
+  if (!*is_compile_good) {
+    // LCOV_EXCL_START
+    bool should_error_on_failure;
+
+    CeedCallBackend(CeedGetJitErrorOnFailure(ceed, &should_error_on_failure));
+    if (throw_error || should_error_on_failure) {
+      return CeedError(ceed, CEED_ERROR_BACKEND, "Failed to load module data");
+    } else {
+      CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- COMPILE ERROR DETECTED ----------\n");
+      CeedDebug(ceed, "Error: Failed to load module data");
+      CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- BACKEND MAY FALLBACK ----------\n");
+      return CEED_ERROR_SUCCESS;
+    }
+    // LCOV_EXCL_STOP
+  }
+  CeedCallBackend(CeedJitCacheSet(ceed, source_hash, ptx_path, std::move(binary)));
+  return CEED_ERROR_SUCCESS;
+}
+
 static int CeedCompileCore_Cuda(Ceed ceed, const char *source, const char *name, const bool throw_error, bool *is_compile_good, CUmodule *module,
                                 const CeedInt num_defines, va_list args) {
   bool               using_clang;
-  size_t             ptx_size;
-  nvrtcProgram       prog;
   std::ostringstream code;
 
   // Make sure a Context exists for nvrtc
@@ -366,364 +780,10 @@ static int CeedCompileCore_Cuda(Ceed ceed, const char *source, const char *name,
   // Add string source argument provided in call
   code << source;
 
-  if (!using_clang) {
-    const char **opts;
-    int          num_opts;
-    std::string  extension;
-
-#if CUDA_VERSION >= 11010
-    extension = "cubin";
-#else
-    extension = "ptx";
-#endif
-
-    // Get compile options
-    CeedCallBackend(CeedJitGetOpts_NVRTC(ceed, &opts, &num_opts));
-    CeedCallBackend(CeedJitGetAdditionalOpts_Ceed(ceed, &opts, &num_opts));
-
-    // Add flags to source
-    code << "\n";
-    code << "volatile const char *__ceed_compile_options[] = {\n";
-    for (CeedInt i = 0; i < num_opts; i++) {
-      code << "  \"" << opts[i] << "\",\n";
-    }
-    code << "};\n";
-    code << "volatile const char *__cuda_version = \"" CEED_STRINGIFY(CUDA_VERSION) "\";\n";
-
-    int major, minor;
-
-    CeedCallNvrtc(ceed, nvrtcVersion(&major, &minor));
-    code << "volatile const char *__nvrtc_version = \"" << major << "." << minor << "\";\n";
-
-    std::string code_str = code.str();
-    std::string ptx_path;
-    std::size_t source_hash;
-
-    // Write to disk in debug mode
-    if (CeedDebugFlag(ceed)) CeedCallBackend(CeedJitCacheWriteSource(ceed, code_str, name, "cu"));
-
-    // Check for in-memory/disk cache
-    {
-      const std::vector<char> *binary = NULL;
-
-      CeedCall(CeedJitCacheFindHot(ceed, code_str, &binary, &source_hash));
-
-      // Check disk cache
-      if (!binary) {
-        CeedCallSystemResult result;
-        const char          *nvcc;
-
-        CeedCallBackend(CeedGetNvcc_Cuda(ceed, &nvcc));
-
-        // Check if identical file has been compiled
-        if (nvcc) {
-          // Get NVCC opts
-          const char **nvcc_opts;
-          int          num_nvcc_opts;
-          std::string  nvcc_opts_str = " ";
-
-          CeedCallBackend(CeedJitGetOpts_NVCC(ceed, &nvcc_opts, &num_nvcc_opts));
-          CeedCallBackend(CeedJitGetAdditionalOpts_Ceed(ceed, &nvcc_opts, &num_nvcc_opts));
-          for (CeedInt i = 0; i < num_nvcc_opts; i++) nvcc_opts_str += std::string(nvcc_opts[i]) + " ";
-
-          // -E: preprocess only
-          // -P: exclude line info (needed to support different filenames)
-          // -x c++: don't include cuda_runtime.h (instead use cuda version as tracker)
-          CeedCallSystemResult result;
-          std::string          command = std::string(nvcc) + nvcc_opts_str + " -x c++ -E --compiler-options=-P - -o -";
-
-          CeedCallBackend(CeedCallSystem(ceed, command, "JiT preprocess function source into memory", code_str, result));
-          for (CeedInt i = 0; i < num_nvcc_opts; i++) CeedCallBackend(CeedFree(&nvcc_opts[i]));
-          CeedCallBackend(CeedFree(&nvcc_opts));
-
-          // Search cache with preprocessed source
-          CeedCallBackend(CeedJitCacheFind(ceed, source_hash, result.output, name, extension, ptx_path, &binary));
-        }
-      }
-      if (binary) {
-        // Load module from final PTX
-        int load_result = cuModuleLoadData(module, binary->data());
-
-        if (load_result == 0) {
-          for (CeedInt i = 0; i < num_opts; i++) CeedCallBackend(CeedFree(&opts[i]));
-          CeedCallBackend(CeedFree(&opts));
-          *is_compile_good = true;
-          return CEED_ERROR_SUCCESS;
-        }
-        // if failed to load, the cached binary must be bad
-        // we need to recompile and update it
-        CeedCallBackend(CeedJitCacheInvalidate(ceed, source_hash, ptx_path));
-      }
-    }
-
-    // Fallback to building the binary
-    CeedCallNvrtc(ceed, nvrtcCreateProgram(&prog, code_str.c_str(), NULL, 0, NULL, NULL));
-
-    // Compile kernel
-    if (CeedDebugFlag(ceed)) {
-      // LCOV_EXCL_START
-      CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- ATTEMPTING TO COMPILE JIT SOURCE ----------\n");
-      CeedDebug(ceed, "Name:\n  %s\n", name);
-      CeedDebug(ceed, "Source:\n%s\n", code.str().c_str());
-      CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JIT SOURCE ----------\n");
-      CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- JiT COMPILER OPTIONS ----------\n");
-      for (CeedInt i = 0; i < num_opts; i++) CeedDebug(ceed, "Option %d: %s", i, opts[i]);
-      CeedDebug(ceed, "");
-      CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JiT COMPILER OPTIONS ----------\n");
-      // LCOV_EXCL_STOP
-    }
-    nvrtcResult result = nvrtcCompileProgram(prog, num_opts, opts);
-
-    for (CeedInt i = 0; i < num_opts; i++) CeedCallBackend(CeedFree(&opts[i]));
-    CeedCallBackend(CeedFree(&opts));
-
-    *is_compile_good = result == NVRTC_SUCCESS;
-    if (!*is_compile_good) {
-      // LCOV_EXCL_START
-      char  *log;
-      size_t log_size;
-      bool   should_error_on_failure;
-
-      CeedCallNvrtc(ceed, nvrtcGetProgramLogSize(prog, &log_size));
-      CeedCallBackend(CeedMalloc(log_size, &log));
-      CeedCallNvrtc(ceed, nvrtcGetProgramLog(prog, log));
-      CeedCallBackend(CeedGetJitErrorOnFailure(ceed, &should_error_on_failure));
-      if (throw_error || should_error_on_failure) {
-        return CeedError(ceed, CEED_ERROR_BACKEND, "%s\n%s", nvrtcGetErrorString(result), log);
-      } else {
-        CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- COMPILE ERROR DETECTED ----------\n");
-        CeedDebug(ceed, "Error: %s\nCompile log:\n%s\n", nvrtcGetErrorString(result), log);
-        CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- BACKEND MAY FALLBACK ----------\n");
-        CeedCallBackend(CeedFree(&log));
-        CeedCallNvrtc(ceed, nvrtcDestroyProgram(&prog));
-        return CEED_ERROR_SUCCESS;
-      }
-      // LCOV_EXCL_STOP
-    }
-
-    std::vector<char> ptx;
-
-#if CUDA_VERSION >= 11010
-    CeedCallNvrtc(ceed, nvrtcGetCUBINSize(prog, &ptx_size));
-    ptx.resize(ptx_size);
-    CeedCallNvrtc(ceed, nvrtcGetCUBIN(prog, ptx.data()));
-#else
-    CeedCallNvrtc(ceed, nvrtcGetPTXSize(prog, &ptx_size));
-    ptx.resize(ptx_size);
-    CeedCallNvrtc(ceed, nvrtcGetPTX(prog, ptx.data()));
-#endif
-    CeedCallNvrtc(ceed, nvrtcDestroyProgram(&prog));
-    CeedCallCuda(ceed, cuModuleLoadData(module, ptx.data()));
-    // Update cache
-    CeedCallBackend(CeedJitCacheSet(ceed, source_hash, ptx_path, std::move(ptx)));
-    return CEED_ERROR_SUCCESS;
+  if (using_clang) {
+    CeedCallBackend(CeedCompileCore_Cuda_Clang(ceed, code.str(), name, throw_error, is_compile_good, module));
   } else {
-    std::random_device         r;
-    std::default_random_engine gen(r());
-    // Place lower bound for uniformity of ids
-    std::uniform_int_distribution<CeedInt> dist(1000000000);
-    const CeedInt                          build_id = dist(gen);
-    struct cudaDeviceProp                  prop;
-    std::string                            cache_dir, filename_ptx;
-    bool                                   ptx_file_exists;
-
-    {
-      const char *dir;
-
-      CeedCallBackend(CeedGetCacheDir(ceed, &dir));
-      cache_dir = std::string(dir) + "/";
-      CeedCallBackend(CeedRestoreCacheDir(ceed, &dir));
-    }
-
-    // Get rust crate directories
-    const char              *rust_toolchain;
-    const char             **rust_source_dirs     = nullptr;
-    int                      num_rust_source_dirs = 0;
-    std::vector<std::string> rust_dirs;
-    std::string              toolchain;
-    CeedCallSystemResult     result;
-
-    CeedCallBackend(CeedGetRustSourceRoots(ceed, &num_rust_source_dirs, &rust_source_dirs));
-    for (CeedInt i = 0; i < num_rust_source_dirs; i++) {
-      rust_dirs.push_back(rust_source_dirs[i]);
-    }
-    CeedCallBackend(CeedRestoreRustSourceRoots(ceed, &rust_source_dirs));
-
-    CeedCallBackend(CeedGetCudaRustupToolchain(ceed, &rust_toolchain));
-
-    // Compile Rust crate(s) needed
-    std::string command;
-
-    for (CeedInt i = 0; i < num_rust_source_dirs; i++) {
-      command = "cargo +" + std::string(rust_toolchain) + " build --release --target nvptx64-nvidia-cuda --config " + rust_dirs[i] +
-                "/.cargo/config.toml --manifest-path " + rust_dirs[i] + "/Cargo.toml";
-      CeedCallBackend(CeedCallSystem(ceed, command, "build Rust crate", result));
-    }
-
-    // Get Clang version
-    Ceed_Cuda *ceed_data;
-
-    CeedCallBackend(CeedGetData(ceed, &ceed_data));
-    const char *llvm_cxx;
-
-    CeedCallBackend(CeedGetLLVMCXX_Cuda(ceed, &llvm_cxx));
-    if (!llvm_cxx) {
-      // LCOV_EXCL_START
-      *is_compile_good = false;
-      if (throw_error) {
-        return CeedError(ceed, CEED_ERROR_BACKEND, "Failed to find LLVM compiler");
-      } else {
-        CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- COMPILE ERROR DETECTED ----------\n");
-        CeedDebug(ceed, "Error: Failed to find LLVM compiler");
-        CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- BACKEND MAY FALLBACK ----------\n");
-        return CEED_ERROR_SUCCESS;
-      }
-      // LCOV_EXCL_STOP
-    }
-
-    const char **opts;
-    int          num_opts;
-    std::string  opts_str = " ";
-
-    // Get compile options
-    CeedCallBackend(CeedJitGetOpts_Clang(ceed, &opts, &num_opts));
-    CeedCallBackend(CeedJitGetAdditionalOpts_Ceed(ceed, &opts, &num_opts));
-    if (CeedDebugFlag(ceed)) {
-      // LCOV_EXCL_START
-      CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- ATTEMPTING TO COMPILE JIT SOURCE ----------\n");
-      CeedDebug(ceed, "Name:\n  %s\n", name);
-      CeedDebug(ceed, "Source:\n%s\n", code.str().c_str());
-      CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JIT SOURCE ----------\n");
-
-      CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- JiT COMPILER OPTIONS ----------\n");
-      for (CeedInt i = 0; i < num_opts; i++) CeedDebug(ceed, "Option %d: %s", i, opts[i]);
-      CeedDebug(ceed, "");
-      CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JiT COMPILER OPTIONS ----------\n");
-      // LCOV_EXCL_STOP
-    }
-    for (CeedInt i = 0; i < num_opts; i++) opts_str += std::string(opts[i]) + " ";
-    // Add flags to source
-    code << "\n";
-    code << "volatile const const char *__ceed_compile_options[] = {\n";
-    for (CeedInt i = 0; i < num_opts; i++) {
-      code << "  \"" << opts[i] << "\",\n";
-    }
-    code << "};\n";
-    code << "volatile const const char *__cuda_version = \"" CEED_STRINGIFY(CUDA_VERSION) "\";\n";
-
-    CeedCallBackend(CeedCallSystemUnchecked(ceed, std::string(llvm_cxx) + " --version", "getting LLVM version string", result));
-    std::replace(result.output.begin(), result.output.end(), '\n', ' ');
-    code << "volatile const char *__llvm_version = \"" << result.output << "\";\n";
-
-    std::string code_str = code.str();
-
-    CeedCallCuda(ceed, cudaGetDeviceProperties(&prop, ceed_data->device_id));
-
-    // Preprocess & check if identical file has been compiled
-    {
-      // -E: preprocess only
-      // -P: exclude line info (needed to support different filenames)
-      // -x c++: don't include cuda_runtime.h (instead use cuda version as tracker)
-      CeedCallSystemResult result;
-      std::string          command = std::string(llvm_cxx) + opts_str + "-x c++ -E -P - -o -";
-
-      CeedCallBackend(CeedCallSystem(ceed, command, "JiT preprocess function source into memory", code_str, result));
-
-      std::size_t cpp_hash = std::hash<std::string>{}(result.output);
-      filename_ptx         = cache_dir + "function_" + std::to_string(cpp_hash) + "_" + name + ".clang.ptx";
-
-      // Fast way to check if a file exists
-      struct stat buffer;
-
-      CeedDebug(ceed, "Checking PTX cache at: %s\n", filename_ptx.c_str());
-      ptx_file_exists = (stat(filename_ptx.c_str(), &buffer) == 0);
-      CeedDebug(ceed, "-- PTX %s in cache\n", ptx_file_exists ? "FOUND" : "NOT FOUND");
-    }
-
-    // Compile wrapper kernel
-    if (!ptx_file_exists) {
-      // Compile wrapper kernel
-      command = std::string(llvm_cxx) + opts_str + " --cuda-device-only -emit-llvm -S -x cu - -o -";
-      CeedCallBackend(CeedCallSystem(ceed, command, "JiT kernel source", code_str, result));
-
-      std::string tmp_ptx_filename = cache_dir + ".tmp_function_" + std::to_string(build_id) + "_" + name + ".clang.ptx";
-
-      // Find Rust's llvm-link tool and run it
-      command = "$(find $(rustup run " + std::string(rust_toolchain) +
-                " rustc --print sysroot) -name llvm-link) - --ignore-non-bitcode --internalize --only-needed -S ";
-      // Searches for .a files in Rust directory
-      // Note: Rust crate names may not match the folder they are in
-      // TODO: If libCEED switches to c++17, use std::filesystem here
-      for (CeedInt i = 0; i < num_rust_source_dirs; i++) {
-        std::string dir = rust_dirs[i] + "/target/nvptx64-nvidia-cuda/release";
-        DIR        *dp  = opendir(dir.c_str());
-
-        CeedCheck(dp != nullptr, ceed, CEED_ERROR_BACKEND, "Could not open directory: %s", dir.c_str());
-        struct dirent *entry;
-
-        // Find files ending in .a
-        while ((entry = readdir(dp)) != nullptr) {
-          std::string filename(entry->d_name);
-
-          if (filename.size() >= 2 && filename.substr(filename.size() - 2) == ".a") {
-            command += dir + "/" + filename + " ";
-          }
-        }
-        closedir(dp);
-      }
-      command += "-o -";
-
-      // Link, optimize, and compile final CUDA kernel
-      CeedCallBackend(CeedCallSystem(ceed, command, "link C and Rust source", result.output, result));
-      command = "$(find $(rustup run " + std::string(rust_toolchain) + " rustc --print sysroot) -name opt) --passes internalize,inline - -o - ";
-      CeedCallBackend(CeedCallSystem(ceed, command, "optimize linked C and Rust source", result.output, result));
-
-      // As of now, the .ptx doesn't exist, but another process might be compiling simultaneously
-      // So, compile to temporary file and use link() (guaranteed atomic by POSIX) to try to move
-      command = "$(find $(rustup run " + std::string(rust_toolchain) + " rustc --print sysroot) -name llc) -O3 -mcpu=sm_" +
-                std::to_string(prop.major) + std::to_string(prop.minor) + " - -o " + tmp_ptx_filename;
-      CeedCallBackend(CeedCallSystem(ceed, command, "compile final CUDA kernel", result.output, result));
-      CeedCallBackend(CeedCallSystem(ceed, "chmod 0700 " + tmp_ptx_filename, "update JiT file permissions", result));
-
-      // Atomicly try to move to final location
-      if (link(tmp_ptx_filename.c_str(), filename_ptx.c_str()) < 0) {
-        // EEXIST means another process beat us to it, so succeed silently
-        CeedCheck(errno == EEXIST, ceed, CEED_ERROR_BACKEND, "Failed to write '%s' to disk: %s", filename_ptx.c_str(), strerror(errno));
-        errno = 0;
-      }
-
-      // Remove temporary file
-      {
-        int err = errno;
-
-        unlink(tmp_ptx_filename.c_str());
-        errno = err;
-      }
-    }
-
-    // Load module from final PTX
-    CeedDebug(ceed, "Loading module from PTX: %s", filename_ptx.c_str());
-
-    ifstream    ptxfile(filename_ptx);
-    std::string buf(std::istreambuf_iterator<char>(ptxfile), {});
-    int         load_result = cuModuleLoadData(module, buf.c_str());
-
-    *is_compile_good = load_result == 0;
-    if (!*is_compile_good) {
-      // LCOV_EXCL_START
-      bool should_error_on_failure;
-
-      CeedCallBackend(CeedGetJitErrorOnFailure(ceed, &should_error_on_failure));
-      if (throw_error || should_error_on_failure) {
-        return CeedError(ceed, CEED_ERROR_BACKEND, "Failed to load module data");
-      } else {
-        CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- COMPILE ERROR DETECTED ----------\n");
-        CeedDebug(ceed, "Error: Failed to load module data");
-        CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- BACKEND MAY FALLBACK ----------\n");
-        return CEED_ERROR_SUCCESS;
-      }
-      // LCOV_EXCL_STOP
-    }
+    CeedCallBackend(CeedCompileCore_Cuda_NVRTC(ceed, code.str(), name, throw_error, is_compile_good, module));
   }
   return CEED_ERROR_SUCCESS;
 }
