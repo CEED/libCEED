@@ -142,7 +142,7 @@ inline int CeedJitCacheGetPath(Ceed ceed, std::size_t hash, const std::string &k
   std::stringstream path_stream;
 
   CeedCall(CeedGetCacheDir(ceed, &cache_dir));
-  path_stream << cache_dir << "/" << kernel_name << "." << std::hex << std::setw(16) << std::setfill('0') << hash << extension;
+  path_stream << cache_dir << "/" << kernel_name << "." << std::hex << std::setw(16) << std::setfill('0') << hash << '.' << extension;
   CeedCall(CeedRestoreCacheDir(ceed, &cache_dir));
   path = path_stream.str();
   return CEED_ERROR_SUCCESS;
@@ -150,6 +150,42 @@ inline int CeedJitCacheGetPath(Ceed ceed, std::size_t hash, const std::string &k
 
 }  // namespace internal
 }  // namespace ceed
+
+// LCOV_EXCL_START
+/**
+  @brief Write JiT source path for debugging purposes, file is unique across process, thread, and calls to this function
+
+  @param[in]  ceed         `Ceed` context
+  @param[in]  source       String containing source to be written
+  @param[in]  kernel_name  Name of kernel, used to name file
+  @param[in]  extension    Extension of source file
+
+  @return An error code: 0 - success, otherwise - failure
+**/
+inline int CeedJitCacheWriteSource(Ceed ceed, const std::string &source, const std::string kernel_name, const std::string &extension) {
+  thread_local uint32_t num_source_written = 0;
+  std::string           filename;
+  {
+    const char         *dir;
+    const pid_t         pid       = getpid();
+    const std::uint32_t thread_id = ceed::internal::CeedGetThreadId();
+    std::stringstream   filename_stream;
+
+    CeedCallBackend(CeedGetCacheDir(ceed, &dir));
+    // Filename is:
+    // CEED_CACHE_BASE_DIR/libCEED/KERNEL_NAME.source.PID.THREAD_ID.NUM_FILES_WRITTEN_BY_THREAD.EXTENSION
+    filename_stream << std::string(dir) << "/" << kernel_name << ".source." << pid << '.' << thread_id << '.' << num_source_written << '.'
+                    << extension;
+    CeedCallBackend(CeedRestoreCacheDir(ceed, &dir));
+    filename = filename_stream.str();
+  }
+
+  std::ofstream output_stream(filename);
+  output_stream << source;
+  num_source_written++;
+  return CEED_ERROR_SUCCESS;
+}
+// LCOV_EXCL_STOP
 
 /**
   @brief Try to find the given file in the in-memory (hot) cache. Uses hash of the source file, not preprocessed source.
@@ -212,7 +248,7 @@ inline int CeedJitCacheFind(Ceed ceed, std::size_t source_hash, const std::strin
   bool file_exists = (stat(path.c_str(), &buffer) == 0);
 
   if (file_exists) {
-    bool              is_binary = extension == ".cubin" || extension == ".hsaco" || extension == ".so";
+    bool              is_binary = extension == "cubin" || extension == "hsaco" || extension == "so";
     std::ifstream     in_stream = is_binary ? std::ifstream(path, std::ios::binary) : std::ifstream(path);
     std::vector<char> buf(std::istreambuf_iterator<char>(in_stream), {});
 
@@ -224,7 +260,7 @@ inline int CeedJitCacheFind(Ceed ceed, std::size_t source_hash, const std::strin
       *binary                        = state.binaries[hash].get();
     }
     CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- USING JiT BINARY CACHED ON DISK: %s ----------\n", kernel_name.c_str());
-    CeedDebug(ceed, "Entry file: %s (hash: %zu)", path.c_str(), hash);
+    CeedDebug(ceed, "Entry file (%s): %s (hash: %zu)", is_binary ? "binary" : "utf-8", path.c_str(), hash);
   }
   return CEED_ERROR_SUCCESS;
 }
@@ -252,7 +288,7 @@ inline int CeedJitCacheSet(Ceed ceed, std::size_t source_hash, const std::string
     std::lock_guard<std::mutex> lock(state.mutex);
     struct stat                 buffer;
     bool                        file_exists = (stat(path.c_str(), &buffer) == 0);
-    bool                        is_binary   = extension == ".cubin" || extension == ".hsaco" || extension == ".so";
+    bool                        is_binary   = extension == "cubin" || extension == "hsaco" || extension == "so";
 
     // Check within the lock to make sure only one thread writes
     if (!file_exists) {

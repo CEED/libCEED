@@ -202,36 +202,6 @@ static int CeedCompileCore_Hip(Ceed ceed, const char *source, const char *name, 
   // Add string source argument provided in call
   code << source;
 
-  // Write to disk in debug mode
-  if (CeedDebugFlag(ceed)) {
-    // Create filename with path and 'function_' prefix with uuid
-    std::random_device         r;
-    std::default_random_engine gen(r());
-    // Place lower bound for uniformity of ids
-    std::uniform_int_distribution<CeedInt> dist(1000000000);
-    const CeedInt                          build_id = dist(gen);
-    std::string                            filename;
-
-    {
-      const char *dir;
-
-      CeedCallBackend(CeedGetCacheDir(ceed, &dir));
-      filename = std::string(dir) + "/function_" + std::to_string(build_id) + "_" + name + ".hip";
-      CeedCallBackend(CeedRestoreCacheDir(ceed, &dir));
-    }
-
-    // Write code to temp file
-    if (CeedDebugFlag(ceed)) {
-      // LCOV_EXCL_START
-      FILE *file = fopen(filename.c_str(), "w");
-
-      CeedCheck(file, ceed, CEED_ERROR_BACKEND, "Failed to create file. Write access is required for cpu-jit");
-      fputs(code.str().c_str(), file);
-      fclose(file);
-      // LCOV_EXCL_STOP
-    }
-  }
-
   // Get compile options
   CeedCallBackend(CeedJitGetOpts_Hip(ceed, &opts, &num_opts));
 
@@ -255,7 +225,10 @@ static int CeedCompileCore_Hip(Ceed ceed, const char *source, const char *name, 
   std::string code_str = code.str();
   std::string hipbin_path;
   std::size_t source_hash;
-  std::string extension = ".hsaco";
+  std::string extension = "hsaco";
+
+  // Write to disk in debug mode
+  if (CeedDebugFlag(ceed)) CeedCallBackend(CeedJitCacheWriteSource(ceed, code_str, name, "hip"));
 
   // Check for in-memory/disk cache
   {
@@ -304,12 +277,12 @@ static int CeedCompileCore_Hip(Ceed ceed, const char *source, const char *name, 
   CeedCallHiprtc(ceed, hiprtcCreateProgram(&prog, code.str().c_str(), NULL, 0, NULL, NULL));
 
   // Compile kernel
-  CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- ATTEMPTING TO COMPILE JIT SOURCE ----------\n");
-  CeedDebug(ceed, "Name:\n  %s\n", name);
-  CeedDebug(ceed, "Source:\n%s\n", code.str().c_str());
-  CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JIT SOURCE ----------\n");
   if (CeedDebugFlag(ceed)) {
     // LCOV_EXCL_START
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- ATTEMPTING TO COMPILE JIT SOURCE ----------\n");
+    CeedDebug(ceed, "Name:\n  %s\n", name);
+    CeedDebug(ceed, "Source:\n%s\n", code.str().c_str());
+    CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- END OF JIT SOURCE ----------\n");
     CeedDebug256(ceed, CEED_DEBUG_COLOR_SUCCESS, "---------- JiT COMPILER OPTIONS ----------\n");
     for (CeedInt i = 0; i < num_opts; i++) CeedDebug(ceed, "Option %d: %s", i, opts[i]);
     CeedDebug(ceed, "");
