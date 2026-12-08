@@ -122,6 +122,19 @@ inline __device__ void WriteLVecStandard1d_Single(SharedData_Cuda &data, const C
   }
 }
 
+template <int NUM_COMP, int P_1D, int STRIDES_NODE, int STRIDES_COMP, int STRIDES_ELEM>
+inline __device__ void WriteLVecStrided1d_Single(SharedData_Cuda &data, const CeedInt elem, const CeedInt n, const CeedScalar *__restrict__ r_v,
+                                                 CeedScalar *__restrict__ d_v) {
+  const CeedInt target_comp = n / P_1D;
+  const CeedInt target_node = n % P_1D;
+
+  if (data.t_id_x == target_node) {
+    const CeedInt ind = target_node * STRIDES_NODE + elem * STRIDES_ELEM + target_comp * STRIDES_COMP;
+
+    atomicAdd(&d_v[ind], r_v[target_comp]);
+  }
+}
+
 //------------------------------------------------------------------------------
 // E-vector -> L-vector, full assembly
 //------------------------------------------------------------------------------
@@ -243,6 +256,21 @@ inline __device__ void WriteLVecStandard2d_Single(SharedData_Cuda &data, const C
     const CeedInt ind  = indices[node + elem * P_1D * P_1D];
 
     atomicAdd(&d_v[ind + COMP_STRIDE * target_comp], r_v[target_comp]);
+  }
+}
+
+template <int NUM_COMP, int P_1D, int STRIDES_NODE, int STRIDES_COMP, int STRIDES_ELEM>
+inline __device__ void WriteLVecStrided2d_Single(SharedData_Cuda &data, const CeedInt elem, const CeedInt n, const CeedScalar *__restrict__ r_v,
+                                                 CeedScalar *__restrict__ d_v) {
+  const CeedInt target_comp   = n / (P_1D * P_1D);
+  const CeedInt target_node_x = n % P_1D;
+  const CeedInt target_node_y = (n % (P_1D * P_1D)) / P_1D;
+
+  if (data.t_id_x == target_node_x && data.t_id_y == target_node_y) {
+    const CeedInt node = data.t_id_x + data.t_id_y * P_1D;
+    const CeedInt ind  = node * STRIDES_NODE + elem * STRIDES_ELEM + target_comp * STRIDES_COMP;
+
+    atomicAdd(&d_v[ind], r_v[target_comp]);
   }
 }
 
@@ -409,6 +437,22 @@ inline __device__ void WriteLVecStandard3d_Single(SharedData_Cuda &data, const C
     const CeedInt ind  = indices[node + elem * P_1D * P_1D * P_1D];
 
     atomicAdd(&d_v[ind + COMP_STRIDE * target_comp], r_v[target_node_z + target_comp * P_1D]);
+  }
+}
+
+template <int NUM_COMP, int P_1D, int STRIDES_NODE, int STRIDES_COMP, int STRIDES_ELEM>
+inline __device__ void WriteLVecStrided3d_Single(SharedData_Cuda &data, const CeedInt elem, const CeedInt n, const CeedScalar *__restrict__ r_v,
+                                                 CeedScalar *__restrict__ d_v) {
+  const CeedInt target_comp   = n / (P_1D * P_1D * P_1D);
+  const CeedInt target_node_x = n % P_1D;
+  const CeedInt target_node_y = (n % (P_1D * P_1D)) / P_1D;
+  const CeedInt target_node_z = (n % (P_1D * P_1D * P_1D)) / (P_1D * P_1D);
+
+  if (data.t_id_x == target_node_x && data.t_id_y == target_node_y) {
+    const CeedInt node = data.t_id_x + data.t_id_y * P_1D + target_node_z * P_1D * P_1D;
+    const CeedInt ind  = node * STRIDES_NODE + elem * STRIDES_ELEM + target_comp * STRIDES_COMP;
+
+    atomicAdd(&d_v[ind], r_v[target_node_z + target_comp * P_1D]);
   }
 }
 
