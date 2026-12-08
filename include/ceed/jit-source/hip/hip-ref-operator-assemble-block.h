@@ -63,10 +63,10 @@ extern "C" __launch_bounds__(BLOCK_SIZE) __global__
             }  // end of out eval mode
           }  // end of in eval mode
           if (orients_in) {
-            result *= orients_in[NUM_NODES_IN * e + l] ? -1.0 : 1.0;
+            result *= orients_in[NUM_NODES_IN * e + l] ? (CeedScalar)-1.0 : (CeedScalar)1.0;
           }
           if (orients_out) {
-            result *= orients_out[NUM_NODES_OUT * e + n] ? -1.0 : 1.0;
+            result *= orients_out[NUM_NODES_OUT * e + n] ? (CeedScalar)-1.0 : (CeedScalar)1.0;
           }
           if (!curl_orients_in && !curl_orients_out) {
             const IndexType val_index = e_stride * e + comp_in_stride * comp_in + comp_out_stride * comp_out + NUM_NODES_IN * n + l;
@@ -76,9 +76,10 @@ extern "C" __launch_bounds__(BLOCK_SIZE) __global__
             s_C[NUM_NODES_IN * threadIdx.y + l] = result;
             __syncthreads();
             s_CT[NUM_NODES_IN * n + l] =
-                (l > 0 ? s_C[NUM_NODES_IN * threadIdx.y + l - 1] * curl_orients_in[3 * NUM_NODES_IN * e + 3 * l - 1] : 0.0) +
+                (l > 0 ? s_C[NUM_NODES_IN * threadIdx.y + l - 1] * curl_orients_in[3 * NUM_NODES_IN * e + 3 * l - 1] : (CeedScalar)0.0) +
                 s_C[NUM_NODES_IN * threadIdx.y + l] * curl_orients_in[3 * NUM_NODES_IN * e + 3 * l + 1] +
-                (l < (NUM_NODES_IN - 1) ? s_C[NUM_NODES_IN * threadIdx.y + l + 1] * curl_orients_in[3 * NUM_NODES_IN * e + 3 * l + 3] : 0.0);
+                (l < (NUM_NODES_IN - 1) ? s_C[NUM_NODES_IN * threadIdx.y + l + 1] * curl_orients_in[3 * NUM_NODES_IN * e + 3 * l + 3]
+                                        : (CeedScalar)0.0);
           } else {
             s_CT[NUM_NODES_IN * n + l] = result;
           }
@@ -91,9 +92,10 @@ extern "C" __launch_bounds__(BLOCK_SIZE) __global__
 
             if (curl_orients_out) {
               values_array[val_index] =
-                  (n > 0 ? s_CT[NUM_NODES_IN * (n - 1) + l] * curl_orients_out[3 * NUM_NODES_OUT * e + 3 * n - 1] : 0.0) +
+                  (n > 0 ? s_CT[NUM_NODES_IN * (n - 1) + l] * curl_orients_out[3 * NUM_NODES_OUT * e + 3 * n - 1] : (CeedScalar)0.0) +
                   s_CT[NUM_NODES_IN * n + l] * curl_orients_out[3 * NUM_NODES_OUT * e + 3 * n + 1] +
-                  (n < (NUM_NODES_OUT - 1) ? s_CT[NUM_NODES_IN * (n + 1) + l] * curl_orients_out[3 * NUM_NODES_OUT * e + 3 * n + 3] : 0.0);
+                  (n < (NUM_NODES_OUT - 1) ? s_CT[NUM_NODES_IN * (n + 1) + l] * curl_orients_out[3 * NUM_NODES_OUT * e + 3 * n + 3]
+                                           : (CeedScalar)0.0);
             } else {
               values_array[val_index] = s_CT[NUM_NODES_IN * n + l];
             }

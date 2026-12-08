@@ -94,5 +94,5 @@ inline __device__ void GradTransposeNonTensor(SharedData_Cuda &data, const CeedS
 //------------------------------------------------------------------------------
 template <int P, int Q>
 inline __device__ void WeightNonTensor(SharedData_Cuda &data, const CeedScalar *__restrict__ q_weight, CeedScalar *w) {
-  *w = (data.t_id_x < Q) ? q_weight[data.t_id_x] : 0.0;
+  *w = (data.t_id_x < Q) ? q_weight[data.t_id_x] : (CeedScalar)0.0;
 }

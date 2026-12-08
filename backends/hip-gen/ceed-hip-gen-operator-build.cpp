@@ -772,7 +772,7 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
           // Accumulator for point data
           code << tab << "CeedScalar r_c" << var_suffix << "[num_comp" << var_suffix << "*" << (max_dim >= 3 ? Q_name : "1") << "];\n";
           code << tab << "for (CeedInt i = 0; i < num_comp" << var_suffix << "*" << (max_dim >= 3 ? Q_name : "1") << "; i++) r_c" << var_suffix
-               << "[i] = 0.0;\n";
+               << "[i] = (CeedScalar)0.0;\n";
         } else {
           code << tab << "CeedScalar r_q" << var_suffix << "[num_comp" << var_suffix << "*" << (is_all_tensor && (max_dim >= 3) ? Q_name : "1")
                << "];\n";
@@ -783,11 +783,12 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
           // Accumulator for point data
           code << tab << "CeedScalar r_c" << var_suffix << "[num_comp" << var_suffix << "*" << (max_dim >= 3 ? Q_name : "1") << "];\n";
           code << tab << "for (CeedInt i = 0; i < num_comp" << var_suffix << "*" << (max_dim >= 3 ? Q_name : "1") << "; i++) r_c" << var_suffix
-               << "[i] = 0.0;\n";
+               << "[i] = (CeedScalar)0.0;\n";
         } else if (use_3d_slices) {
           // Accumulator for gradient slices
           code << tab << "CeedScalar r_q" << var_suffix << "[num_comp" << var_suffix << "*" << Q_name << "];\n";
-          code << tab << "for (CeedInt i = 0; i < num_comp" << var_suffix << "*" << Q_name << "; i++) r_q" << var_suffix << "[i] = 0.0;\n";
+          code << tab << "for (CeedInt i = 0; i < num_comp" << var_suffix << "*" << Q_name << "; i++) r_q" << var_suffix
+               << "[i] = (CeedScalar)0.0;\n";
         } else {
           code << tab << "CeedScalar r_q" << var_suffix << "[num_comp" << var_suffix << "*dim" << var_suffix << "*"
                << (is_all_tensor && (max_dim >= 3) ? Q_name : "1") << "];\n";
@@ -806,7 +807,7 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
     // We need to handle batches of points
     code << "\n";
     code << tab << "// Note: Using batches of points\n";
-    code << tab << "const CeedInt point_loop_bound = (blockDim.x*blockDim.y) * ceil((1.0*max_num_points) / (blockDim.x*blockDim.y));\n\n";
+    code << tab << "const CeedInt point_loop_bound = (blockDim.x*blockDim.y) * ceil(((CeedScalar)1.0*max_num_points) / (blockDim.x*blockDim.y));\n\n";
     code << tab << "#pragma unroll\n";
     code << tab << "for (CeedInt i = threadIdx.x + threadIdx.y*blockDim.x; i < point_loop_bound; i += blockDim.x*blockDim.y) {\n";
     tab.push();
@@ -845,7 +846,7 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
           break;
         case CEED_EVAL_WEIGHT:
           code << tab << "CeedScalar r_s" << var_suffix << "[1];\n";
-          code << tab << "r_s" << var_suffix << "[0] = 1.0;\n";
+          code << tab << "r_s" << var_suffix << "[0] = (CeedScalar)1.0;\n";
           break;
         case CEED_EVAL_DIV:
         case CEED_EVAL_CURL:
@@ -1086,7 +1087,7 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
         case CEED_EVAL_INTERP:
           code << tab << "if (i >= points.num_per_elem[elem]) {\n";
           tab.push();
-          code << tab << "for (CeedInt j = 0; j < num_comp" << var_suffix << "; j++) r_s" << var_suffix << "[j] = 0.0;\n";
+          code << tab << "for (CeedInt j = 0; j < num_comp" << var_suffix << "; j++) r_s" << var_suffix << "[j] = (CeedScalar)0.0;\n";
           tab.pop();
           code << tab << "}\n";
           code << tab << "InterpTransposeAtPoints" << max_dim << "d<num_comp" << var_suffix << ", max_num_points, " << P_name << ", " << Q_name
@@ -1095,7 +1096,8 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
         case CEED_EVAL_GRAD:
           code << tab << "if (i >= points.num_per_elem[elem]) {\n";
           tab.push();
-          code << tab << "for (CeedInt j = 0; j < num_comp" << var_suffix << "*dim" << var_suffix << "; j++) r_s" << var_suffix << "[j] = 0.0;\n";
+          code << tab << "for (CeedInt j = 0; j < num_comp" << var_suffix << "*dim" << var_suffix << "; j++) r_s" << var_suffix
+               << "[j] = (CeedScalar)0.0;\n";
           tab.pop();
           code << tab << "}\n";
           code << tab << "GradTransposeAtPoints" << max_dim << "d<num_comp" << var_suffix << ", max_num_points, " << P_name << ", " << Q_name
@@ -1526,7 +1528,7 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
   code << tab << "__syncthreads();\n";
   code << tab << "#if CEED_HIP_USE_CHIPSTAR\n";
   code << tab << "// Pad out elements so all threads hit syncthreads()\n";
-  code << tab << "const CeedInt elem_loop_bound = (gridDim.x*blockDim.z) * ceil(1.0*num_elem/(gridDim.x*blockDim.z));\n\n";
+  code << tab << "const CeedInt elem_loop_bound = (gridDim.x*blockDim.z) * ceil((CeedScalar)1.0*num_elem/(gridDim.x*blockDim.z));\n\n";
   code << tab << "#else\n";
   code << tab << "const CeedInt elem_loop_bound = num_elem;\n\n";
   code << tab << "#endif\n";
@@ -1887,7 +1889,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
   code << tab << "__syncthreads();\n";
   code << tab << "#if CEED_HIP_USE_CHIPSTAR\n";
   code << tab << "// Pad out elements so all threads hit syncthreads()\n";
-  code << tab << "const CeedInt elem_loop_bound = (gridDim.x*blockDim.z) * ceil(1.0*num_elem/(gridDim.x*blockDim.z));\n\n";
+  code << tab << "const CeedInt elem_loop_bound = (gridDim.x*blockDim.z) * ceil((CeedScalar)1.0*num_elem/(gridDim.x*blockDim.z));\n\n";
   code << tab << "#else\n";
   code << tab << "const CeedInt elem_loop_bound = num_elem;\n\n";
   code << tab << "#endif\n";
@@ -2000,7 +2002,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
       if (active_field_index == -1) {
         active_field_index = f;
         code << tab << "CeedScalar r_e" << var_suffix << "[num_comp" << var_suffix << "*" << (max_dim >= 3 ? "P_1d" + var_suffix : "1")
-             << "] = {0.0};\n";
+             << "] = {(CeedScalar)0.0};\n";
       } else {
         code << tab << "CeedScalar *r_e" << var_suffix << " = r_e_in_" << active_field_index << ";\n";
       }
@@ -2152,8 +2154,8 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
 
   // -- Reset current active node and component
   code << "\n" << tab << "// Reset current active node and component to 0.0\n";
-  code << tab << "SetEVecStandard" << max_dim << "d_Single<num_comp" << active_var_suffix << ", P_1d" << active_var_suffix << ">(data, n, 0.0, r_e"
-       << active_var_suffix << ");\n";
+  code << tab << "SetEVecStandard" << max_dim << "d_Single<num_comp" << active_var_suffix << ", P_1d" << active_var_suffix
+       << ">(data, n, (CeedScalar)0.0, r_e" << active_var_suffix << ");\n";
 
   // -- End of loop over active field
   tab.pop();
@@ -2501,7 +2503,7 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
   code << tab << "__syncthreads();\n";
   code << tab << "#if CEED_HIP_USE_CHIPSTAR\n";
   code << tab << "// Pad out elements so all threads hit syncthreads()\n";
-  code << tab << "const CeedInt elem_loop_bound = (gridDim.x*blockDim.z) * ceil(1.0*num_elem/(gridDim.x*blockDim.z));\n";
+  code << tab << "const CeedInt elem_loop_bound = (gridDim.x*blockDim.z) * ceil((CeedScalar)1.0*num_elem/(gridDim.x*blockDim.z));\n";
   code << tab << "#else\n";
   code << tab << "const CeedInt elem_loop_bound = num_elem;\n";
   code << tab << "#endif\n";
@@ -2690,9 +2692,9 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
   // -- Set current active point and component to 1
   code << tab << "// Set current active point and component to 1.0\n";
   if (is_all_tensor && (max_dim >= 3)) {
-    code << tab << "for (CeedInt i = 0; i < Q_1d; i++) r_q_in[a][i + s * Q_1d] = 1.0;\n";
+    code << tab << "for (CeedInt i = 0; i < Q_1d; i++) r_q_in[a][i + s * Q_1d] = (CeedScalar)1.0;\n";
   } else {
-    code << tab << "r_q_in[a][s] = 1.0;\n";
+    code << tab << "r_q_in[a][s] = (CeedScalar)1.0;\n";
   }
 
   // -- Q function
@@ -2736,9 +2738,9 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
   // -- Reset current active node and component
   code << "\n" << tab << "// Reset current active node and component to 0.0\n";
   if (is_all_tensor && (max_dim >= 3)) {
-    code << tab << "for (CeedInt i = 0; i < Q_1d; i++) r_q_in[a][i + s * Q_1d] = 0.0;\n";
+    code << tab << "for (CeedInt i = 0; i < Q_1d; i++) r_q_in[a][i + s * Q_1d] = (CeedScalar)0.0;\n";
   } else {
-    code << tab << "r_q_in[a][s] = 0.0;\n";
+    code << tab << "r_q_in[a][s] = (CeedScalar)0.0;\n";
   }
 
   // -- End of loop over size of active field

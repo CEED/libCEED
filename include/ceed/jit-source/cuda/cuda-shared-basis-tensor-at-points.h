@@ -57,7 +57,7 @@ extern "C" __global__ void InterpAtPoints(const CeedInt num_elem, const CeedScal
     }
 
     // Map to points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -100,10 +100,10 @@ extern "C" __global__ void InterpTransposeAtPoints(const CeedInt num_elem, const
   // Apply basis element by element
   for (CeedInt elem = blockIdx.x * blockDim.z + threadIdx.z; elem < num_elem; elem += gridDim.x * blockDim.z) {
     // Clear register
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = (CeedScalar)0.0;
 
     // Clear output vector
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_V[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_V[i] = (CeedScalar)0.0;
     if (BASIS_DIM == 1) {
       WriteElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
     } else if (BASIS_DIM == 2) {
@@ -114,7 +114,7 @@ extern "C" __global__ void InterpTransposeAtPoints(const CeedInt num_elem, const
     }
 
     // Map from points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -170,10 +170,10 @@ extern "C" __global__ void InterpTransposeAddAtPoints(const CeedInt num_elem, co
   // Apply basis element by element
   for (CeedInt elem = blockIdx.x * blockDim.z + threadIdx.z; elem < num_elem; elem += gridDim.x * blockDim.z) {
     // Clear register
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = (CeedScalar)0.0;
 
     // Map from points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -244,7 +244,7 @@ extern "C" __global__ void GradAtPoints(const CeedInt num_elem, const CeedScalar
     }
 
     // Map to points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -287,10 +287,10 @@ extern "C" __global__ void GradTransposeAtPoints(const CeedInt num_elem, const C
   // Apply basis element by element
   for (CeedInt elem = blockIdx.x * blockDim.z + threadIdx.z; elem < num_elem; elem += gridDim.x * blockDim.z) {
     // Clear register
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = (CeedScalar)0.0;
 
     // Clear output vector
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_V[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_V[i] = (CeedScalar)0.0;
     if (BASIS_DIM == 1) {
       WriteElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
     } else if (BASIS_DIM == 2) {
@@ -301,7 +301,7 @@ extern "C" __global__ void GradTransposeAtPoints(const CeedInt num_elem, const C
     }
 
     // Map from points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -358,10 +358,10 @@ extern "C" __global__ void GradTransposeAddAtPoints(const CeedInt num_elem, cons
   // Apply basis element by element
   for (CeedInt elem = blockIdx.x * blockDim.z + threadIdx.z; elem < num_elem; elem += gridDim.x * blockDim.z) {
     // Clear register
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = (CeedScalar)0.0;
 
     // Map from points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;

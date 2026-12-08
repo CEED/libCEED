@@ -9,6 +9,7 @@ On this page we provide a summary of the main API changes, new features and exam
 ### New features
 
 - Add caching for CPU and CUDA JiT kernels.
+- Add `CEED_CUDA_ERROR_ON_DOUBLE_PRECISION_USE` environment variable, which makes single precision CUDA JiT compilation fail on double precision instructions.
 
 (v1-1-2)=
 

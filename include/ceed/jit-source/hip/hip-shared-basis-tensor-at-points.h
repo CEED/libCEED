@@ -45,7 +45,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
   // Apply basis element by element
 #if CEED_HIP_USE_CHIPSTAR
   // Pad out elements so all threads hit syncthreads()
-  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil(1.0 * num_elem / (gridDim.x * blockDim.z));
+  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil((CeedScalar)1.0 * num_elem / (gridDim.x * blockDim.z));
 #else
   const CeedInt elem_loop_bound = num_elem;
 #endif
@@ -67,7 +67,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
     }
 
     // Map to points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -112,7 +112,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
   // Apply basis element by element
 #if CEED_HIP_USE_CHIPSTAR
   // Pad out elements so all threads hit syncthreads()
-  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil(1.0 * num_elem / (gridDim.x * blockDim.z));
+  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil((CeedScalar)1.0 * num_elem / (gridDim.x * blockDim.z));
 #else
   const CeedInt elem_loop_bound = num_elem;
 #endif
@@ -121,10 +121,10 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
     const CeedInt elem = e % num_elem;
 
     // Clear register
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = (CeedScalar)0.0;
 
     // Clear output vector
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_V[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_V[i] = (CeedScalar)0.0;
     if (BASIS_DIM == 1) {
       WriteElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
     } else if (BASIS_DIM == 2) {
@@ -135,7 +135,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
     }
 
     // Map from points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -197,7 +197,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
   // Apply basis element by element
 #if CEED_HIP_USE_CHIPSTAR
   // Pad out elements so all threads hit syncthreads()
-  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil(1.0 * num_elem / (gridDim.x * blockDim.z));
+  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil((CeedScalar)1.0 * num_elem / (gridDim.x * blockDim.z));
 #else
   const CeedInt elem_loop_bound = num_elem;
 #endif
@@ -206,10 +206,10 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
     const CeedInt elem = e % num_elem;
 
     // Clear register
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = (CeedScalar)0.0;
 
     // Map from points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -274,7 +274,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
   // Apply basis element by element
 #if CEED_HIP_USE_CHIPSTAR
   // Pad out elements so all threads hit syncthreads()
-  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil(1.0 * num_elem / (gridDim.x * blockDim.z));
+  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil((CeedScalar)1.0 * num_elem / (gridDim.x * blockDim.z));
 #else
   const CeedInt elem_loop_bound = num_elem;
 #endif
@@ -296,7 +296,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
     }
 
     // Map to points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -341,7 +341,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
   // Apply basis element by element
 #if CEED_HIP_USE_CHIPSTAR
   // Pad out elements so all threads hit syncthreads()
-  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil(1.0 * num_elem / (gridDim.x * blockDim.z));
+  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil((CeedScalar)1.0 * num_elem / (gridDim.x * blockDim.z));
 #else
   const CeedInt elem_loop_bound = num_elem;
 #endif
@@ -350,10 +350,10 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
     const CeedInt elem = e % num_elem;
 
     // Clear register
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = (CeedScalar)0.0;
 
     // Clear output vector
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_V[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_V[i] = (CeedScalar)0.0;
     if (BASIS_DIM == 1) {
       WriteElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
     } else if (BASIS_DIM == 2) {
@@ -364,7 +364,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
     }
 
     // Map from points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
@@ -427,7 +427,7 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
   // Apply basis element by element
 #if CEED_HIP_USE_CHIPSTAR
   // Pad out elements so all threads hit syncthreads()
-  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil(1.0 * num_elem / (gridDim.x * blockDim.z));
+  const CeedInt elem_loop_bound = (gridDim.x * blockDim.z) * ceil((CeedScalar)1.0 * num_elem / (gridDim.x * blockDim.z));
 #else
   const CeedInt elem_loop_bound = num_elem;
 #endif
@@ -436,10 +436,10 @@ extern "C" __launch_bounds__(BASIS_INTERP_BLOCK_SIZE) __global__
     const CeedInt elem = e % num_elem;
 
     // Clear register
-    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = 0.0;
+    for (CeedInt i = 0; i < BASIS_NUM_COMP * (BASIS_DIM > 2 ? BASIS_Q_1D : 1); i++) r_C[i] = (CeedScalar)0.0;
 
     // Map from points
-    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil(1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
+    const CeedInt point_loop_bound = (blockDim.x * blockDim.y) * ceil((CeedScalar)1.0 * BASIS_NUM_PTS / (blockDim.x * blockDim.y));
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += blockDim.x * blockDim.y) {
       const CeedInt p = i % BASIS_NUM_PTS;
