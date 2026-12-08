@@ -294,3 +294,40 @@ inline int CeedJitCacheSet(Ceed ceed, std::size_t source_hash, const std::string
   }
   return CEED_ERROR_SUCCESS;
 }
+
+/**
+  @brief Invalidate and delete an entry in the cache
+
+  @param[in]   ceed         `Ceed` context
+  @param[in]   source_hash  Hash of (not preprocessed) source file
+  @param[in]   path         Path to store cached binary
+  @param[out]  binary       Binary to store, pass with `std::move`, ownership is transferred to the cache
+
+  @return An error code: 0 - success, otherwise - failure
+
+  @ref Developer
+**/
+inline int CeedJitCacheInvalidate(Ceed ceed, std::size_t source_hash, const std::string &path) {
+  ceed::internal::JitCacheState &state = ceed::internal::CeedGetJitCacheState();
+  std::uint64_t                  hash;
+  std::size_t                    last_slash = path.rfind('/');
+  std::string                    filename   = last_slash == std::string::npos ? path : path.substr(last_slash + 1), extension, name;
+
+  CeedCall(ceed::internal::CeedJitCacheFileGetParts(filename, &hash, &name, &extension));
+  {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    struct stat                 buffer;
+    bool                        file_exists = (stat(path.c_str(), &buffer) == 0);
+
+    // We're choosing chaos here and unlinking the file regardless of whether other processes are writing to it
+    // This will still remove the file on unix-like kernels
+    if (file_exists) unlink(path.c_str());
+    errno = 0;
+
+    // Update the in-memory cache (erase fails silently if not found)
+    state.binaries.erase(hash);
+    state.hot_to_disk.erase(source_hash);
+    CeedDebug(ceed, "Cache: Invalidated cache for bad binary\n  > '%s'", path.c_str());
+  }
+  return CEED_ERROR_SUCCESS;
+}

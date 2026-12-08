@@ -481,28 +481,17 @@ static int CeedCompileCore_Cuda(Ceed ceed, const char *source, const char *name,
       }
       if (binary) {
         // Load module from final PTX
-        for (CeedInt i = 0; i < num_opts; i++) CeedCallBackend(CeedFree(&opts[i]));
-        CeedCallBackend(CeedFree(&opts));
-
         int load_result = cuModuleLoadData(module, binary->data());
 
-        *is_compile_good = load_result == 0;
-        if (!*is_compile_good) {
-          // LCOV_EXCL_START
-          bool should_error_on_failure;
-
-          CeedCallBackend(CeedGetJitErrorOnFailure(ceed, &should_error_on_failure));
-          if (throw_error || should_error_on_failure) {
-            return CeedError(ceed, CEED_ERROR_BACKEND, "Failed to load module data");
-          } else {
-            CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- COMPILE ERROR DETECTED ----------\n");
-            CeedDebug(ceed, "Error: Failed to load module data");
-            CeedDebug256(ceed, CEED_DEBUG_COLOR_ERROR, "---------- BACKEND MAY FALLBACK ----------\n");
-            return CEED_ERROR_SUCCESS;
-          }
-          // LCOV_EXCL_STOP
+        if (load_result == 0) {
+          for (CeedInt i = 0; i < num_opts; i++) CeedCallBackend(CeedFree(&opts[i]));
+          CeedCallBackend(CeedFree(&opts));
+          *is_compile_good = true;
+          return CEED_ERROR_SUCCESS;
         }
-        return CEED_ERROR_SUCCESS;
+        // if failed to load, the cached binary must be bad
+        // we need to recompile and update it
+        CeedCallBackend(CeedJitCacheInvalidate(ceed, source_hash, ptx_path));
       }
     }
 
