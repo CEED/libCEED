@@ -2111,19 +2111,52 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Cuda_gen(CeedOperator op, boo
       CeedCallBackend(CeedElemRestrictionDestroy(&elem_rstr));
     } else {
       std::string         var_suffix = "_out_" + std::to_string(i);
-      CeedInt             comp_stride;
-      CeedSize            l_size;
       CeedElemRestriction elem_rstr;
+      CeedRestrictionType out_rstr_type;
 
       CeedCallBackend(CeedOperatorFieldGetElemRestriction(op_output_fields[i], &elem_rstr));
-      CeedCallBackend(CeedElemRestrictionGetLVectorSize(elem_rstr, &l_size));
+      CeedCallBackend(CeedElemRestrictionGetType(elem_rstr, &out_rstr_type));
       code << tab << "{\n";
       tab.push();
-      code << tab << "const CeedInt l_size" << var_suffix << " = " << l_size << ";\n";
-      CeedCallBackend(CeedElemRestrictionGetCompStride(elem_rstr, &comp_stride));
-      code << tab << "const CeedInt comp_stride" << var_suffix << " = " << comp_stride << ";\n\n";
-      code << tab << "WriteLVecStandard" << max_dim << "d_Single<num_comp" << var_suffix << ", comp_stride" << var_suffix << ", P_1d" + var_suffix
-           << ">(data, l_size" << var_suffix << ", elem, n, indices.outputs[" << i << "], r_e" << var_suffix << ", values_array);\n";
+
+      switch (out_rstr_type) {
+        case CEED_RESTRICTION_STANDARD: {
+          CeedInt  comp_stride;
+          CeedSize l_size;
+
+          CeedCallBackend(CeedElemRestrictionGetLVectorSize(elem_rstr, &l_size));
+          code << tab << "const CeedInt l_size" << var_suffix << " = " << l_size << ";\n";
+          CeedCallBackend(CeedElemRestrictionGetCompStride(elem_rstr, &comp_stride));
+          code << tab << "const CeedInt comp_stride" << var_suffix << " = " << comp_stride << ";\n\n";
+          code << tab << "WriteLVecStandard" << max_dim << "d_Single<num_comp" << var_suffix << ", comp_stride" << var_suffix << ", P_1d" + var_suffix
+               << ">(data, l_size" << var_suffix << ", elem, n, indices.outputs[" << i << "], r_e" << var_suffix << ", values_array);\n";
+          break;
+        }
+        case CEED_RESTRICTION_STRIDED: {
+          bool    has_backend_strides;
+          CeedInt num_elem, elem_size;
+
+          CeedCallBackend(CeedElemRestrictionHasBackendStrides(elem_rstr, &has_backend_strides));
+          CeedCallBackend(CeedElemRestrictionGetNumElements(elem_rstr, &num_elem));
+          CeedCallBackend(CeedElemRestrictionGetElementSize(elem_rstr, &elem_size));
+          CeedInt strides[3] = {1, elem_size * num_elem, elem_size};
+
+          if (!has_backend_strides) {
+            CeedCallBackend(CeedElemRestrictionGetStrides(elem_rstr, strides));
+          }
+          code << tab << "const CeedInt strides" << var_suffix << "_0 = " << strides[0] << ", strides" << var_suffix << "_1 = " << strides[1]
+               << ", strides" << var_suffix << "_2 = " << strides[2] << ";\n";
+          code << tab << "WriteLVecStrided" << (is_all_tensor ? max_dim : 1) << "d_Single<num_comp" << var_suffix << ", P_1d" << var_suffix
+               << ", strides" << var_suffix << "_0, strides" << var_suffix << "_1, strides" << var_suffix << "_2>(data, elem, n, r_e" << var_suffix
+               << ", values_array);\n";
+          break;
+        }
+        default:
+          // LCOV_EXCL_START
+          data->use_assembly_fallback = true;
+          break;
+          // LCOV_EXCL_STOP
+      }
       tab.pop();
       code << tab << "}\n";
       CeedCallBackend(CeedElemRestrictionDestroy(&elem_rstr));
@@ -2147,7 +2180,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Cuda_gen(CeedOperator op, boo
   code << tab << "// -----------------------------------------------------------------------------\n\n";
 
   // Compile
-  {
+  if (!data->use_assembly_fallback) {
     bool          is_compile_good = false;
     const CeedInt T_1d            = CeedIntMax(is_all_tensor ? Q_1d : Q, data->max_P_1d);
 
