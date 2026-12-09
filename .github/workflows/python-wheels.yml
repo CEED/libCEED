@@ -21,8 +21,13 @@ on:
 jobs:
   resolve_version:
     name: Resolve PyPI version
+    # only trigger for PR `labeled` events if the added label is "release preparation"
+    # this ensures that adding the label later will still trigger the jobs
     if: >-
-      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'release preparation')) ||
+      (github.event_name == 'pull_request' && (
+        (github.event.action == 'labeled' && github.event.label.name == 'release preparation') ||
+        (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'release preparation'))
+      )) ||
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
