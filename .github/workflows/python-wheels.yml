@@ -4,6 +4,7 @@ name: Python Wheels
 on:
   push:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   # allow for dispatching on old tags (to fix bad uploads)
   workflow_dispatch:
     inputs:
@@ -49,6 +50,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.ref }}
+      - name: Ensure MANIFEST.in exists
+        run: |
+          if [ ! -f MANIFEST.in ]; then
+            cat <<'EOF' > MANIFEST.in
+          include Makefile
+          include common.mk
+          include ceed.pc.template
+          include requirements.txt
+          include LICENSE
+          include NOTICE
+
+          graft include
+          graft interface
+          graft backends
+          graft gallery
+
+          global-exclude *.o *.so *.a *.dylib *.pyc __pycache__
+          prune build
+          prune lib
+          EOF
+          fi
       - name: Build sdist
         run: pipx run build --sdist
       - name: Upload sdist
@@ -71,8 +93,6 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           # unpacks default artifact into dist/
-          # if `name: artifact` is omitted, the action will create extra parent dir
-          name: artifact
           path: dist
           merge-multiple: true
       - name: Publish
