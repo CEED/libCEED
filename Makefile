@@ -168,7 +168,7 @@ CXXFLAGS.oneAPI         := $(CXXFLAGS.clang)
 CXXFLAGS.XL             := -std=c++11 -MMD
 CXXFLAGS.emcc           := $(CXXFLAGS.clang)
 FFLAGS.GNU              := -Wall -Wextra -Wno-unused-parameter -Wno-unused-dummy-argument -MMD -MP
-FFLAGS.ifort            := 
+FFLAGS.ifort            :=
 FFLAGS.ifx              := $(FFLAGS.ifort)
 FFLAGS.XL               := -ffree-form -qextname -MMD
 CFLAGS.freebsd          := -std=c11 -MMD -MP
@@ -755,10 +755,10 @@ ifneq ($(HIP_LIB_DIR),)
   HIP_CONFIG := $(ROCM_DIR)/bin/hipconfig
   ifeq ($(HIP_LIB_NAME),CHIP)
     # chipStar hipconfig -C emits clang-only flags; keep only -D/-I/-include for gcc
-    HIPCONFIG_CPPFLAGS := $(shell $(HIP_CONFIG) -C)
+    HIPCONFIG_CPPFLAGS := $(shell $(HIP_CONFIG) -C) -DCEED_HIP_DIR=\"$(ROCM_DIR)\"
     HIPCONFIG_CPPFLAGS_C := $(filter-out --offload% -nohipwrapperinc --hip-path% --target%,$(HIPCONFIG_CPPFLAGS)) -I$(ROCM_DIR)/include -isystem $(ROCM_DIR)/include
   else
-    HIPCONFIG_CPPFLAGS := $(subst =,,$(shell $(HIP_CONFIG) -C))
+    HIPCONFIG_CPPFLAGS := $(subst =,,$(shell $(HIP_CONFIG) -C)) -DCEED_HIP_DIR=\"$(ROCM_DIR)\"
     HIPCONFIG_CPPFLAGS_C := $(HIPCONFIG_CPPFLAGS)
   endif
   $(hip-all.c:%.c=$(OBJDIR)/%.o) $(hip-all.c:%=%.tidy) $(hip-all.c:%=%.tidy-fix) $(hip-all.h:%=%.tidy-fix): CPPFLAGS += $(HIPCONFIG_CPPFLAGS_C)
@@ -771,6 +771,7 @@ ifneq ($(HIP_LIB_DIR),)
     PKG_LIBS += -lhiprtc
   endif
   LIBCEED_CONTAINS_CXX = 1
+  CPPFLAGS      += -DCEED_HIPCC='$(HIPCC)'
   libceed.c     += $(hip-all.c)
   libceed.h     += $(hip-all.h)
   libceed.cpp   += $(hip-all.cpp)

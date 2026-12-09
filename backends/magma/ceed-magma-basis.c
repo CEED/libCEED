@@ -13,9 +13,11 @@
 #ifdef CEED_MAGMA_USE_HIP
 #include "../hip/ceed-hip-common.h"
 #include "../hip/ceed-hip-compile.h"
+#define CEED_MAGMA_KERNEL_SUFFIX "Hip_Magma"
 #else
 #include "../cuda/ceed-cuda-common.h"
 #include "../cuda/ceed-cuda-compile.h"
+#define CEED_MAGMA_KERNEL_SUFFIX "Cuda_Magma"
 #endif
 #include "ceed-magma-common.h"
 #include "ceed-magma.h"
@@ -354,16 +356,17 @@ static int CeedBasisApplyNonTensorCore_Magma(CeedBasis basis, bool apply_add, Ce
       CeedCallBackend(CeedGetDelegate(ceed, &ceed_delegate));
 
       // Compile kernels
-      char basis_kernel_source[] =
+      const char basis_kernel_source[] =
           "// Interp and grad basis source\n"
           "#include <ceed/jit-source/magma/magma-basis-interp-deriv-nontensor.h>\n"
           "// Weight basis source\n"
           "#include <ceed/jit-source/magma/magma-basis-weight-nontensor.h>\n";
+      const char source_name[] = "CeedBasis_NonTensor_" CEED_MAGMA_KERNEL_SUFFIX;
 
-      CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, "basis_nontensor", &impl->module[iN], 8, "BASIS_Q_COMP_INTERP",
-                                       q_comp_interp, "BASIS_Q_COMP_DERIV", q_comp_deriv, "BASIS_P", P, "BASIS_Q", Q, "BASIS_NB_INTERP_N",
-                                       impl->NB_interp[iN], "BASIS_NB_INTERP_T", impl->NB_interp_t[iN], "BASIS_NB_DERIV_N", impl->NB_deriv[iN],
-                                       "BASIS_NB_DERIV_T", impl->NB_deriv_t[iN]));
+      CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, source_name, &impl->module[iN], 8, "BASIS_Q_COMP_INTERP", q_comp_interp,
+                                       "BASIS_Q_COMP_DERIV", q_comp_deriv, "BASIS_P", P, "BASIS_Q", Q, "BASIS_NB_INTERP_N", impl->NB_interp[iN],
+                                       "BASIS_NB_INTERP_T", impl->NB_interp_t[iN], "BASIS_NB_DERIV_N", impl->NB_deriv[iN], "BASIS_NB_DERIV_T",
+                                       impl->NB_deriv_t[iN]));
       CeedCallBackend(CeedGetKernelMagma(ceed, impl->module[iN], "magma_interp_nontensor_n", &impl->Interp[iN]));
       CeedCallBackend(CeedGetKernelMagma(ceed, impl->module[iN], "magma_interp_nontensor_t", &impl->InterpTranspose[iN]));
       CeedCallBackend(CeedGetKernelMagma(ceed, impl->module[iN], "magma_interp_nontensor_ta", &impl->InterpTransposeAdd[iN]));
@@ -555,7 +558,8 @@ int CeedBasisCreateTensorH1_Magma(CeedInt dim, CeedInt P_1d, CeedInt Q_1d, const
 
   // Compile kernels
   CeedCallBackend(CeedBasisGetNumComponents(basis, &num_comp));
-  char basis_kernel_source[CEED_MAX_RESOURCE_LEN];
+  char       basis_kernel_source[CEED_MAX_RESOURCE_LEN];
+  const char source_name[] = "CeedBasis_H1_Tensor_" CEED_MAGMA_KERNEL_SUFFIX;
 
   snprintf(basis_kernel_source, CEED_MAX_RESOURCE_LEN,
            "// Interp basis source\n"
@@ -568,8 +572,8 @@ int CeedBasisCreateTensorH1_Magma(CeedInt dim, CeedInt P_1d, CeedInt Q_1d, const
            "#include <ceed/jit-source/magma/magma-basis-weight-%" CeedInt_FMT "d.h>\n",
            dim, dim, dim);
 
-  CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, "basis_h1_tensor", &impl->module, 5, "BASIS_DIM", dim, "BASIS_NUM_COMP",
-                                   num_comp, "BASIS_P", P_1d, "BASIS_Q", Q_1d, "BASIS_MAX_P_Q", CeedIntMax(P_1d, Q_1d)));
+  CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, source_name, &impl->module, 5, "BASIS_DIM", dim, "BASIS_NUM_COMP", num_comp,
+                                   "BASIS_P", P_1d, "BASIS_Q", Q_1d, "BASIS_MAX_P_Q", CeedIntMax(P_1d, Q_1d)));
   switch (dim) {
     case 1:
       CeedCallBackend(CeedGetKernelMagma(ceed, impl->module, "magma_interpn_1d_kernel", &impl->Interp));
@@ -652,8 +656,9 @@ int CeedBasisCreateH1_Magma(CeedElemTopology topo, CeedInt dim, CeedInt num_node
 
     // Compile weight kernel (the remainder of kernel compilation happens at first call to CeedBasisApply)
     const char basis_kernel_source[] = "// Weight basis source\n#include <ceed/jit-source/magma/magma-basis-weight-nontensor.h>\n";
+    const char source_name[]         = "CeedBasis_NonTensor_Weight_" CEED_MAGMA_KERNEL_SUFFIX;
 
-    CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, "basis_h1_nontensor_weight", &impl->module[0], 1, "BASIS_Q", num_qpts));
+    CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, source_name, &impl->module[0], 1, "BASIS_Q", num_qpts));
     CeedCallBackend(CeedGetKernelMagma(ceed, impl->module[0], "magma_weight_nontensor", &impl->Weight));
     CeedCallBackend(CeedDestroy(&ceed_delegate));
   }
@@ -710,8 +715,9 @@ int CeedBasisCreateHdiv_Magma(CeedElemTopology topo, CeedInt dim, CeedInt num_no
 
     // Compile weight kernel (the remainder of kernel compilation happens at first call to CeedBasisApply)
     const char basis_kernel_source[] = "// Weight basis source\n#include <ceed/jit-source/magma/magma-basis-weight-nontensor.h>\n";
+    const char source_name[]         = "CeedBasis_NonTensor_Weight_" CEED_MAGMA_KERNEL_SUFFIX;
 
-    CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, "basis_h_div_weight", &impl->module[0], 1, "BASIS_Q", num_qpts));
+    CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, source_name, &impl->module[0], 1, "BASIS_Q", num_qpts));
     CeedCallBackend(CeedGetKernelMagma(ceed, impl->module[0], "magma_weight_nontensor", &impl->Weight));
     CeedCallBackend(CeedDestroy(&ceed_delegate));
   }
@@ -768,8 +774,9 @@ int CeedBasisCreateHcurl_Magma(CeedElemTopology topo, CeedInt dim, CeedInt num_n
 
     // Compile weight kernel (the remainder of kernel compilation happens at first call to CeedBasisApply)
     const char basis_kernel_source[] = "// Weight basis source\n#include <ceed/jit-source/magma/magma-basis-weight-nontensor.h>\n";
+    const char source_name[]         = "CeedBasis_NonTensor_Weight_" CEED_MAGMA_KERNEL_SUFFIX;
 
-    CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, "basis_h_curl_weight", &impl->module[0], 1, "BASIS_Q", num_qpts));
+    CeedCallBackend(CeedCompileMagma(ceed_delegate, basis_kernel_source, source_name, &impl->module[0], 1, "BASIS_Q", num_qpts));
     CeedCallBackend(CeedGetKernelMagma(ceed, impl->module[0], "magma_weight_nontensor", &impl->Weight));
     CeedCallBackend(CeedDestroy(&ceed_delegate));
   }

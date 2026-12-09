@@ -188,8 +188,8 @@ static int CeedBasisCreateNonTensor_Cutlass(CeedInt num_nodes, CeedInt num_qpts,
   // Compile basis kernels
   const char basis_kernel_source[] = "// Nontensor basis source\n#include <ceed/jit-source/cuda/cuda-cutlass-basis-nontensor.h>\n";
 
-  CeedCallBackend(CeedCompile_Cuda(ceed, basis_kernel_source, "basis_cutlass_nontensor", &data->module, 11, "BASIS_Q", num_qpts, "BASIS_P", num_nodes,
-                                   "BASIS_Q_COMP_INTERP", q_comp_interp, "BASIS_Q_COMP_DERIV", q_comp_deriv, "BASIS_NUM_COMP", num_comp,
+  CeedCallBackend(CeedCompile_Cuda(ceed, basis_kernel_source, "CeedBasis_NonTensor_Cuda_Cutlass", &data->module, 11, "BASIS_Q", num_qpts, "BASIS_P",
+                                   num_nodes, "BASIS_Q_COMP_INTERP", q_comp_interp, "BASIS_Q_COMP_DERIV", q_comp_deriv, "BASIS_NUM_COMP", num_comp,
                                    "BASIS_NOTRANSPOSE_TM", tile[0][0], "BASIS_NOTRANSPOSE_TN", tile[0][1], "BASIS_NOTRANSPOSE_RN", tile[0][2],
                                    "BASIS_TRANSPOSE_TM", tile[1][0], "BASIS_TRANSPOSE_TN", tile[1][1], "BASIS_TRANSPOSE_RN", tile[1][2]));
   CeedCallBackend(CeedGetKernel_Cuda(ceed, data->module, "Interp", &data->Interp));

@@ -1334,7 +1334,7 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
   std::string qfunction_name(qf_data->qfunction_name);
   std::string operator_name;
 
-  operator_name = "CeedKernelHipGenOperator_" + qfunction_name;
+  operator_name = "CeedOperator_" + qfunction_name + "_Hip_Gen";
 
   // Define CEED_Q_VLA
   code << "\n" << tab << "#undef CEED_Q_VLA\n";
@@ -1667,8 +1667,7 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
     const CeedInt T_1d            = CeedIntMax(is_all_tensor ? Q_1d : Q, data->max_P_1d);
 
     data->thread_1d = T_1d;
-    CeedCallBackend(CeedTryCompile_Hip(ceed, code.str().c_str(), (std::string("operator_") + qfunction_name).c_str(), &is_compile_good, &data->module,
-                                       1, "OP_T_1D", T_1d));
+    CeedCallBackend(CeedTryCompile_Hip(ceed, code.str().c_str(), operator_name.c_str(), &is_compile_good, &data->module, 1, "OP_T_1D", T_1d));
     if (is_compile_good) {
       *is_good_build = true;
       CeedCallBackend(CeedGetKernel_Hip(ceed, data->module, operator_name.c_str(), &data->op));
@@ -1734,9 +1733,9 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
   std::string operator_name;
 
   if (is_full) {
-    operator_name = "CeedKernelHipGenOperatorFullAssembly_" + qfunction_name;
+    operator_name = "CeedOperator_LinearAssembleSingleAtPoints_" + qfunction_name + "_Hip_Gen";
   } else {
-    operator_name = "CeedKernelHipGenOperatorDiagonalAssembly_" + qfunction_name;
+    operator_name = "CeedOperator_LinearAssembleDiagonalAtPoints_" + qfunction_name + "_Hip_Gen";
   }
 
   // Define CEED_Q_VLA
@@ -2174,9 +2173,8 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
     const CeedInt T_1d            = CeedIntMax(is_all_tensor ? Q_1d : Q, data->max_P_1d);
 
     data->thread_1d = T_1d;
-    CeedCallBackend(CeedTryCompile_Hip(ceed, code.str().c_str(), (std::string("operator_assembly_at_points") + qfunction_name).c_str(),
-                                       &is_compile_good, is_full ? &data->module_assemble_full : &data->module_assemble_diagonal, 1, "OP_T_1D",
-                                       T_1d));
+    CeedCallBackend(CeedTryCompile_Hip(ceed, code.str().c_str(), operator_name.c_str(), &is_compile_good,
+                                       is_full ? &data->module_assemble_full : &data->module_assemble_diagonal, 1, "OP_T_1D", T_1d));
     if (is_compile_good) {
       *is_good_build = true;
       CeedCallBackend(CeedGetKernel_Hip(ceed, is_full ? data->module_assemble_full : data->module_assemble_diagonal, operator_name.c_str(),
@@ -2302,7 +2300,7 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
   std::string qfunction_name(qf_data->qfunction_name);
   std::string operator_name;
 
-  operator_name = "CeedKernelHipGenQFunctionAssembly_" + qfunction_name;
+  operator_name = "CeedOperator_LinearAssembleQFunction_" + qfunction_name + "_Hip_Gen";
 
   // Define CEED_Q_VLA
   code << "\n" << tab << "#undef CEED_Q_VLA\n";
@@ -2765,8 +2763,8 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
     const CeedInt T_1d            = CeedIntMax(is_all_tensor ? Q_1d : Q, data->max_P_1d);
 
     data->thread_1d = T_1d;
-    CeedCallBackend(CeedTryCompile_Hip(ceed, code.str().c_str(), (std::string("operator_assembly") + qfunction_name).c_str(), &is_compile_good,
-                                       &data->module_assemble_qfunction, 1, "OP_T_1D", T_1d));
+    CeedCallBackend(CeedTryCompile_Hip(ceed, code.str().c_str(), operator_name.c_str(), &is_compile_good, &data->module_assemble_qfunction, 1,
+                                       "OP_T_1D", T_1d));
     if (is_compile_good) {
       *is_good_build = true;
       CeedCallBackend(CeedGetKernel_Hip(ceed, data->module_assemble_qfunction, operator_name.c_str(), &data->assemble_qfunction));

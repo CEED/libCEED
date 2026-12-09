@@ -47,6 +47,7 @@ int CeedDestroy_Hip(Ceed ceed) {
 
   CeedCallBackend(CeedGetData(ceed, &data));
   if (data->hipblas_handle) CeedCallHipblas(ceed, hipblasDestroy(data->hipblas_handle));
+  CeedCallBackend(CeedFree(&data->hipcc));
   CeedCallBackend(CeedFree(&data));
   return CEED_ERROR_SUCCESS;
 }

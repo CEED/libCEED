@@ -73,6 +73,7 @@ typedef struct {
   struct hipDeviceProp_t device_prop;
   int                    opt_block_size;
   int                    has_unified_addressing;
+  char                  *hipcc;
 } Ceed_Hip;
 
 CEED_INTERN int CeedInit_Hip(Ceed ceed, const char *resource);
