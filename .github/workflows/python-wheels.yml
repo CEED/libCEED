@@ -12,14 +12,43 @@ on:
         description: "Git tag to build and publish (e.g., v1.2.3)"
         required: false
         type: string
+      override:
+        description: "Publish as next unused .postN if any files already exist on PyPI (needed if a bad sdist was already uploaded)"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
-  build_wheels:
-    name: Build wheels on ${{ matrix.os }}
+  resolve_version:
+    name: Resolve PyPI version
     if: >-
       (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'release preparation')) ||
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      # Sparse checkout of resolve-pypi-version action for older refs
+      - name: Checkout workflow actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+      - name: Checkout target ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          path: src
+      - name: Resolve version
+        id: resolve
+        uses: ./.github/actions/resolve-pypi-version
+        with:
+          template-path: src/ceed.pc.template
+          override: ${{ inputs.override || false }}
+
+  build_wheels:
+    name: Build wheels on ${{ matrix.os }}
+    needs: resolve_version
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -30,6 +59,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.ref }}
+      - name: Set resolved version
+        env:
+          RESOLVED_VERSION: ${{ needs.resolve_version.outputs.version }}
+        run: |
+          sed -i "s/^Version: .*/Version: ${RESOLVED_VERSION}/" ceed.pc.template
       - name: Build wheels
         uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
       - name: Upload wheels
@@ -40,10 +74,7 @@ jobs:
 
   build_sdist:
     name: Build source distribution
-    if: >-
-      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'release preparation')) ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    needs: resolve_version
     runs-on: ubuntu-latest
     steps:
       - name: Environment setup
@@ -71,6 +102,11 @@ jobs:
           prune lib
           EOF
           fi
+      - name: Set resolved version
+        env:
+          RESOLVED_VERSION: ${{ needs.resolve_version.outputs.version }}
+        run: |
+          sed -i "s/^Version: .*/Version: ${RESOLVED_VERSION}/" ceed.pc.template
       - name: Build sdist
         run: pipx run build --sdist
       - name: Upload sdist
@@ -86,8 +122,6 @@ jobs:
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && inputs.ref != '')
-    # alternatively, to publish when a GitHub Release is created, use the following rule:
-    # if: github.event_name == 'release' && github.event.action == 'published'
     steps:
       - name: Download
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

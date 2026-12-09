@@ -1,0 +1,74 @@
+name: Resolve PyPI Version
+description: Reads base version from ceed.pc.template and appends .postN if an sdist already exists on PyPI.
+
+inputs:
+  package-name:
+    description: PyPI package name
+    required: false
+    default: libceed
+  template-path:
+    description: Path to ceed.pc.template
+    required: false
+    default: ceed.pc.template
+  pypi-base-url:
+    description: Base URL of the PyPI instance
+    required: false
+    default: https://pypi.org
+  override:
+    description: Bump to next unused .postN if any files already exist for this version
+    required: false
+    default: 'false'
+
+outputs:
+  version:
+    description: Resolved PEP 440 version
+    value: ${{ steps.resolve.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      shell: bash
+      env:
+        PACKAGE_NAME: ${{ inputs.package-name }}
+        TEMPLATE_PATH: ${{ inputs.template-path }}
+        PYPI_BASE_URL: ${{ inputs.pypi-base-url }}
+        OVERRIDE: ${{ inputs.override }}
+      run: |
+        set -euo pipefail
+
+        base_version=$(awk '/^Version:[[:space:]]+/ { print $2; exit }' "$TEMPLATE_PATH")
+        if [[ -z "$base_version" ]]; then
+          echo "::error::Could not parse Version from $TEMPLATE_PATH"
+          exit 1
+        fi
+
+        version="$base_version"
+
+        # Check for any existing files with this version, if so, bump to postN
+        # This is useful for reuploading broken releases
+        if [[ "$OVERRIDE" == "true" ]]; then
+          tmp_json=$(mktemp)
+          trap 'rm -f "$tmp_json"' EXIT
+
+          http_code=$(curl -sSL -o "$tmp_json" -w '%{http_code}' \
+            "${PYPI_BASE_URL}/pypi/${PACKAGE_NAME}/json")
+
+          if [[ "$http_code" == "404" ]]; then
+            echo '{"releases":{}}' > "$tmp_json"
+          elif [[ "$http_code" != "200" ]]; then
+            echo "::error::PyPI API returned HTTP $http_code"
+            exit 1
+          fi
+
+          n=1
+          while jq -e --arg v "$version" \
+            '(.releases[$v] // []) | length > 0' \
+            "$tmp_json" > /dev/null; do
+            version="${base_version}.post${n}"
+            ((n++))
+          done
+        fi
+
+        echo "version=${version}" >> "$GITHUB_OUTPUT"
+        echo "Resolved version: ${version}"
