@@ -21,6 +21,10 @@ typedef struct {
   CUfunction  Weight;
   CUmodule    moduleAtPoints;
   CeedInt     num_points;
+  CeedInt     point_block_x;
+  CeedInt     point_block_y;
+  CeedInt     point_elems_per_block;
+  CeedInt     point_thread_1d;
   CUfunction  InterpAtPoints;
   CUfunction  InterpTransposeAtPoints;
   CUfunction  InterpTransposeAddAtPoints;
