@@ -490,3 +490,388 @@ inline __device__ void GradTransposeAtPoints3d(SharedData_Hip &data, const CeedI
     }
   }
 }
+
+//------------------------------------------------------------------------------
+// Persistent shared-memory Chebyshev coefficient helpers (barrier-free point loop)
+//------------------------------------------------------------------------------
+
+// 1D helpers
+template <int NUM_COMP, int Q_1D>
+inline __device__ void StoreChebShared1d(SharedData_Hip &data, const CeedScalar *__restrict__ r_C, CeedScalar *__restrict__ s_C) {
+  if (data.t_id_x < Q_1D) {
+    for (CeedInt comp = 0; comp < NUM_COMP; comp++) s_C[data.t_id_x + comp * Q_1D] = r_C[comp];
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void ZeroChebShared1d(SharedData_Hip &data, CeedScalar *__restrict__ s_C) {
+  if (data.t_id_x < Q_1D) {
+    for (CeedInt comp = 0; comp < NUM_COMP; comp++) s_C[data.t_id_x + comp * Q_1D] = (CeedScalar)0.0;
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void LoadChebShared1d(SharedData_Hip &data, const CeedScalar *__restrict__ s_C, CeedScalar *__restrict__ r_C) {
+  if (data.t_id_x < Q_1D) {
+    for (CeedInt comp = 0; comp < NUM_COMP; comp++) r_C[comp] = s_C[data.t_id_x + comp * Q_1D];
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void InterpAtPointsShared1d(const CeedScalar *__restrict__ s_C, const CeedScalar *__restrict__ r_X, CeedScalar *__restrict__ r_V) {
+  CeedScalar cheb_x[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    const CeedScalar *s_c_comp = s_C + comp * Q_1D;
+    CeedScalar        val      = (CeedScalar)0.0;
+
+    for (CeedInt i = 0; i < Q_1D; i++) val += cheb_x[i] * s_c_comp[i];
+    r_V[comp] = val;
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void GradAtPointsShared1d(const CeedScalar *__restrict__ s_C, const CeedScalar *__restrict__ r_X, CeedScalar *__restrict__ r_V) {
+  CeedScalar cheb_dx[Q_1D];
+
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[0], cheb_dx);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    const CeedScalar *s_c_comp = s_C + comp * Q_1D;
+    CeedScalar        val      = (CeedScalar)0.0;
+
+    for (CeedInt i = 0; i < Q_1D; i++) val += cheb_dx[i] * s_c_comp[i];
+    r_V[comp] = val;
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void InterpTransposeAtPointsShared1d(SharedData_Hip &data, const CeedScalar *__restrict__ r_U, const CeedScalar *__restrict__ r_X,
+                                                       CeedScalar *__restrict__ s_C) {
+  CeedScalar cheb_x[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    CeedScalar      *s_c_comp = s_C + comp * Q_1D;
+    const CeedScalar r_u      = r_U[comp];
+
+    for (CeedInt i = 0; i < Q_1D; i++) {
+      const CeedInt ii = (i + data.t_id_x) % Q_1D;
+
+      atomicAdd(&s_c_comp[ii], cheb_x[ii] * r_u);
+    }
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void GradTransposeAtPointsShared1d(SharedData_Hip &data, const CeedScalar *__restrict__ r_U, const CeedScalar *__restrict__ r_X,
+                                                     CeedScalar *__restrict__ s_C) {
+  CeedScalar cheb_dx[Q_1D];
+
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[0], cheb_dx);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    CeedScalar      *s_c_comp = s_C + comp * Q_1D;
+    const CeedScalar r_u      = r_U[comp];
+
+    for (CeedInt i = 0; i < Q_1D; i++) {
+      const CeedInt ii = (i + data.t_id_x) % Q_1D;
+
+      atomicAdd(&s_c_comp[ii], cheb_dx[ii] * r_u);
+    }
+  }
+}
+
+// 2D helpers
+template <int NUM_COMP, int Q_1D>
+inline __device__ void StoreChebShared2d(SharedData_Hip &data, const CeedScalar *__restrict__ r_C, CeedScalar *__restrict__ s_C) {
+  if (data.t_id_x < Q_1D && data.t_id_y < Q_1D) {
+    const CeedInt idx = data.t_id_x + data.t_id_y * Q_1D;
+
+    for (CeedInt comp = 0; comp < NUM_COMP; comp++) s_C[idx + comp * Q_1D * Q_1D] = r_C[comp];
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void ZeroChebShared2d(SharedData_Hip &data, CeedScalar *__restrict__ s_C) {
+  if (data.t_id_x < Q_1D && data.t_id_y < Q_1D) {
+    const CeedInt idx = data.t_id_x + data.t_id_y * Q_1D;
+
+    for (CeedInt comp = 0; comp < NUM_COMP; comp++) s_C[idx + comp * Q_1D * Q_1D] = (CeedScalar)0.0;
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void LoadChebShared2d(SharedData_Hip &data, const CeedScalar *__restrict__ s_C, CeedScalar *__restrict__ r_C) {
+  if (data.t_id_x < Q_1D && data.t_id_y < Q_1D) {
+    const CeedInt idx = data.t_id_x + data.t_id_y * Q_1D;
+
+    for (CeedInt comp = 0; comp < NUM_COMP; comp++) r_C[comp] = s_C[idx + comp * Q_1D * Q_1D];
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void InterpAtPointsShared2d(const CeedScalar *__restrict__ s_C, const CeedScalar *__restrict__ r_X, CeedScalar *__restrict__ r_V) {
+  CeedScalar cheb_x[Q_1D], cheb_y[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], cheb_y);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    const CeedScalar *s_c_comp = s_C + comp * Q_1D * Q_1D;
+    CeedScalar        val      = (CeedScalar)0.0;
+
+    for (CeedInt i = 0; i < Q_1D; i++) {
+      CeedScalar row = (CeedScalar)0.0;
+
+      for (CeedInt j = 0; j < Q_1D; j++) row += cheb_x[j] * s_c_comp[j + i * Q_1D];
+      val += cheb_y[i] * row;
+    }
+    r_V[comp] = val;
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void GradAtPointsShared2d(const CeedScalar *__restrict__ s_C, const CeedScalar *__restrict__ r_X, CeedScalar *__restrict__ r_V) {
+  CeedScalar cheb_x[Q_1D], cheb_dx[Q_1D], cheb_y[Q_1D], cheb_dy[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[0], cheb_dx);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], cheb_y);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[1], cheb_dy);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    const CeedScalar *s_c_comp = s_C + comp * Q_1D * Q_1D;
+    CeedScalar        dv_dx = (CeedScalar)0.0, dv_dy = (CeedScalar)0.0;
+
+    for (CeedInt i = 0; i < Q_1D; i++) {
+      CeedScalar row_x = (CeedScalar)0.0, row_dx = (CeedScalar)0.0;
+
+      for (CeedInt j = 0; j < Q_1D; j++) {
+        const CeedScalar c = s_c_comp[j + i * Q_1D];
+
+        row_dx += cheb_dx[j] * c;
+        row_x += cheb_x[j] * c;
+      }
+      dv_dx += cheb_y[i] * row_dx;
+      dv_dy += cheb_dy[i] * row_x;
+    }
+    r_V[comp + 0 * NUM_COMP] = dv_dx;
+    r_V[comp + 1 * NUM_COMP] = dv_dy;
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void InterpTransposeAtPointsShared2d(SharedData_Hip &data, const CeedScalar *__restrict__ r_U, const CeedScalar *__restrict__ r_X,
+                                                       CeedScalar *__restrict__ s_C) {
+  CeedScalar cheb_x[Q_1D], cheb_y[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], cheb_y);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    CeedScalar      *s_c_comp = s_C + comp * Q_1D * Q_1D;
+    const CeedScalar r_u      = r_U[comp];
+
+    for (CeedInt i = 0; i < Q_1D; i++) {
+      const CeedInt    ii  = (i + data.t_id_y) % Q_1D;
+      const CeedScalar y_u = cheb_y[ii] * r_u;
+
+      for (CeedInt j = 0; j < Q_1D; j++) {
+        const CeedInt jj = (j + data.t_id_x) % Q_1D;
+
+        atomicAdd(&s_c_comp[jj + ii * Q_1D], cheb_x[jj] * y_u);
+      }
+    }
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void GradTransposeAtPointsShared2d(SharedData_Hip &data, const CeedScalar *__restrict__ r_U, const CeedScalar *__restrict__ r_X,
+                                                     CeedScalar *__restrict__ s_C) {
+  CeedScalar cheb_x[Q_1D], cheb_dx[Q_1D], cheb_y[Q_1D], cheb_dy[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[0], cheb_dx);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], cheb_y);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[1], cheb_dy);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    CeedScalar      *s_c_comp = s_C + comp * Q_1D * Q_1D;
+    const CeedScalar r_u_x    = r_U[comp + 0 * NUM_COMP];
+    const CeedScalar r_u_y    = r_U[comp + 1 * NUM_COMP];
+
+    for (CeedInt i = 0; i < Q_1D; i++) {
+      const CeedInt    ii    = (i + data.t_id_y) % Q_1D;
+      const CeedScalar y_ux  = cheb_y[ii] * r_u_x;
+      const CeedScalar dy_uy = cheb_dy[ii] * r_u_y;
+
+      for (CeedInt j = 0; j < Q_1D; j++) {
+        const CeedInt jj = (j + data.t_id_x) % Q_1D;
+
+        atomicAdd(&s_c_comp[jj + ii * Q_1D], cheb_dx[jj] * y_ux + cheb_x[jj] * dy_uy);
+      }
+    }
+  }
+}
+
+// 3D helpers
+template <int NUM_COMP, int Q_1D>
+inline __device__ void StoreChebShared3d(SharedData_Hip &data, const CeedScalar *__restrict__ r_C, CeedScalar *__restrict__ s_C) {
+  if (data.t_id_x < Q_1D && data.t_id_y < Q_1D) {
+    const CeedInt idx = data.t_id_x + data.t_id_y * Q_1D;
+
+    for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+      for (CeedInt k = 0; k < Q_1D; k++) s_C[idx + (k + comp * Q_1D) * Q_1D * Q_1D] = r_C[k + comp * Q_1D];
+    }
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void ZeroChebShared3d(SharedData_Hip &data, CeedScalar *__restrict__ s_C) {
+  if (data.t_id_x < Q_1D && data.t_id_y < Q_1D) {
+    const CeedInt idx = data.t_id_x + data.t_id_y * Q_1D;
+
+    for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+      for (CeedInt k = 0; k < Q_1D; k++) s_C[idx + (k + comp * Q_1D) * Q_1D * Q_1D] = (CeedScalar)0.0;
+    }
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void LoadChebShared3d(SharedData_Hip &data, const CeedScalar *__restrict__ s_C, CeedScalar *__restrict__ r_C) {
+  if (data.t_id_x < Q_1D && data.t_id_y < Q_1D) {
+    const CeedInt idx = data.t_id_x + data.t_id_y * Q_1D;
+
+    for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+      for (CeedInt k = 0; k < Q_1D; k++) r_C[k + comp * Q_1D] = s_C[idx + (k + comp * Q_1D) * Q_1D * Q_1D];
+    }
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void InterpAtPointsShared3d(const CeedScalar *__restrict__ s_C, const CeedScalar *__restrict__ r_X, CeedScalar *__restrict__ r_V) {
+  CeedScalar cheb_x[Q_1D], cheb_y[Q_1D], cheb_z[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], cheb_y);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[2], cheb_z);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    const CeedScalar *s_c_comp = s_C + comp * Q_1D * Q_1D * Q_1D;
+    CeedScalar        val      = (CeedScalar)0.0;
+
+    for (CeedInt k = 0; k < Q_1D; k++) {
+      CeedScalar plane = (CeedScalar)0.0;
+
+      for (CeedInt i = 0; i < Q_1D; i++) {
+        CeedScalar row = (CeedScalar)0.0;
+
+        for (CeedInt j = 0; j < Q_1D; j++) row += cheb_x[j] * s_c_comp[j + (i + k * Q_1D) * Q_1D];
+        plane += cheb_y[i] * row;
+      }
+      val += cheb_z[k] * plane;
+    }
+    r_V[comp] = val;
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void GradAtPointsShared3d(const CeedScalar *__restrict__ s_C, const CeedScalar *__restrict__ r_X, CeedScalar *__restrict__ r_V) {
+  CeedScalar cheb_x[Q_1D], cheb_dx[Q_1D], cheb_y[Q_1D], cheb_dy[Q_1D], cheb_z[Q_1D], cheb_dz[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[0], cheb_dx);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], cheb_y);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[1], cheb_dy);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[2], cheb_z);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[2], cheb_dz);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    const CeedScalar *s_c_comp = s_C + comp * Q_1D * Q_1D * Q_1D;
+    CeedScalar        dv_dx = (CeedScalar)0.0, dv_dy = (CeedScalar)0.0, dv_dz = (CeedScalar)0.0;
+
+    for (CeedInt k = 0; k < Q_1D; k++) {
+      CeedScalar plane_dx = (CeedScalar)0.0, plane_dy = (CeedScalar)0.0, plane_xy = (CeedScalar)0.0;
+
+      for (CeedInt i = 0; i < Q_1D; i++) {
+        CeedScalar row_x = (CeedScalar)0.0, row_dx = (CeedScalar)0.0;
+
+        for (CeedInt j = 0; j < Q_1D; j++) {
+          const CeedScalar c = s_c_comp[j + (i + k * Q_1D) * Q_1D];
+
+          row_dx += cheb_dx[j] * c;
+          row_x += cheb_x[j] * c;
+        }
+        plane_dx += cheb_y[i] * row_dx;
+        plane_dy += cheb_dy[i] * row_x;
+        plane_xy += cheb_y[i] * row_x;
+      }
+      dv_dx += cheb_z[k] * plane_dx;
+      dv_dy += cheb_z[k] * plane_dy;
+      dv_dz += cheb_dz[k] * plane_xy;
+    }
+    r_V[comp + 0 * NUM_COMP] = dv_dx;
+    r_V[comp + 1 * NUM_COMP] = dv_dy;
+    r_V[comp + 2 * NUM_COMP] = dv_dz;
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void InterpTransposeAtPointsShared3d(SharedData_Hip &data, const CeedScalar *__restrict__ r_U, const CeedScalar *__restrict__ r_X,
+                                                       CeedScalar *__restrict__ s_C) {
+  CeedScalar cheb_x[Q_1D], cheb_y[Q_1D], cheb_z[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], cheb_y);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[2], cheb_z);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    CeedScalar      *s_c_comp = s_C + comp * Q_1D * Q_1D * Q_1D;
+    const CeedScalar r_u      = r_U[comp];
+
+    for (CeedInt k = 0; k < Q_1D; k++) {
+      const CeedScalar z_u = cheb_z[k] * r_u;
+
+      for (CeedInt i = 0; i < Q_1D; i++) {
+        const CeedInt    ii   = (i + data.t_id_y) % Q_1D;
+        const CeedScalar yz_u = cheb_y[ii] * z_u;
+
+        for (CeedInt j = 0; j < Q_1D; j++) {
+          const CeedInt jj = (j + data.t_id_x) % Q_1D;
+
+          atomicAdd(&s_c_comp[jj + (ii + k * Q_1D) * Q_1D], cheb_x[jj] * yz_u);
+        }
+      }
+    }
+  }
+}
+
+template <int NUM_COMP, int Q_1D>
+inline __device__ void GradTransposeAtPointsShared3d(SharedData_Hip &data, const CeedScalar *__restrict__ r_U, const CeedScalar *__restrict__ r_X,
+                                                     CeedScalar *__restrict__ s_C) {
+  CeedScalar cheb_x[Q_1D], cheb_dx[Q_1D], cheb_y[Q_1D], cheb_dy[Q_1D], cheb_z[Q_1D], cheb_dz[Q_1D];
+
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[0], cheb_x);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[0], cheb_dx);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[1], cheb_y);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[1], cheb_dy);
+  ChebyshevPolynomialsAtPoint<Q_1D>(r_X[2], cheb_z);
+  ChebyshevDerivativeAtPoint<Q_1D>(r_X[2], cheb_dz);
+  for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
+    CeedScalar      *s_c_comp = s_C + comp * Q_1D * Q_1D * Q_1D;
+    const CeedScalar r_u_x    = r_U[comp + 0 * NUM_COMP];
+    const CeedScalar r_u_y    = r_U[comp + 1 * NUM_COMP];
+    const CeedScalar r_u_z    = r_U[comp + 2 * NUM_COMP];
+
+    for (CeedInt k = 0; k < Q_1D; k++) {
+      const CeedScalar z_ux  = cheb_z[k] * r_u_x;
+      const CeedScalar z_uy  = cheb_z[k] * r_u_y;
+      const CeedScalar dz_uz = cheb_dz[k] * r_u_z;
+
+      for (CeedInt i = 0; i < Q_1D; i++) {
+        const CeedInt    ii     = (i + data.t_id_y) % Q_1D;
+        const CeedScalar yz_ux  = cheb_y[ii] * z_ux;
+        const CeedScalar dyz_uy = cheb_dy[ii] * z_uy + cheb_y[ii] * dz_uz;
+
+        for (CeedInt j = 0; j < Q_1D; j++) {
+          const CeedInt jj = (j + data.t_id_x) % Q_1D;
+
+          atomicAdd(&s_c_comp[jj + (ii + k * Q_1D) * Q_1D], cheb_dx[jj] * yz_ux + cheb_x[jj] * dyz_uy);
+        }
+      }
+    }
+  }
+}
