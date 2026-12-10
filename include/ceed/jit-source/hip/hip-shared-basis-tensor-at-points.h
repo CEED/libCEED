@@ -60,45 +60,45 @@ extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, 2) __global__
 
     if (blockDim.z == 1 && points_in_elem == 0) continue;
 
-    // Map to Chebyshev coefficients in persistent shared memory
-    if (BASIS_DIM == 1) {
-      ReadElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, d_U, r_U);
-      Interp1d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
-      StoreChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
-    } else if (BASIS_DIM == 2) {
-      ReadElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, d_U, r_U);
-      InterpTensor2d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
-      StoreChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
-    } else if (BASIS_DIM == 3) {
-      ReadElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
-                                                       BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, d_U, r_U);
-      InterpTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
-      StoreChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
-    }
+// Map to Chebyshev coefficients in persistent shared memory
+#if BASIS_DIM == 1
+    ReadElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, d_U, r_U);
+    Interp1d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
+    StoreChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
+#elif BASIS_DIM == 2
+    ReadElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, d_U, r_U);
+    InterpTensor2d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
+    StoreChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
+#elif BASIS_DIM == 3
+    ReadElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+                                                     BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, d_U, r_U);
+    InterpTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
+    StoreChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
+#endif
     __syncthreads();
 
     // Map to points
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < points_in_elem; i += blockDim.x * blockDim.y) {
       ReadPoint<BASIS_DIM, BASIS_NUM_PTS>(data, elem, i, points_in_elem, 1, num_elem * BASIS_NUM_PTS, BASIS_NUM_PTS, d_X, r_X);
-      if (BASIS_DIM == 1) {
-        CeedScalar cheb_x[BASIS_Q_1D];
+#if BASIS_DIM == 1
+      CeedScalar cheb_x[BASIS_Q_1D];
 
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-        InterpAtPoints1d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, r_V);
-      } else if (BASIS_DIM == 2) {
-        CeedScalar cheb_x[BASIS_Q_1D], cheb_y[BASIS_Q_1D];
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+      InterpAtPoints1d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, r_V);
+#elif BASIS_DIM == 2
+      CeedScalar cheb_x[BASIS_Q_1D], cheb_y[BASIS_Q_1D];
 
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
-        InterpAtPoints2d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, cheb_y, r_V);
-      } else if (BASIS_DIM == 3) {
-        CeedScalar cheb_x[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_z[BASIS_Q_1D];
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
+      InterpAtPoints2d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, cheb_y, r_V);
+#elif BASIS_DIM == 3
+      CeedScalar cheb_x[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_z[BASIS_Q_1D];
 
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[2], cheb_z);
-        InterpAtPoints3d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, cheb_y, cheb_z, r_V);
-      }
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[2], cheb_z);
+      InterpAtPoints3d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, cheb_y, cheb_z, r_V);
+#endif
       if (e < num_elem) {
         WritePoint<BASIS_NUM_COMP, BASIS_NUM_PTS>(data, elem, i, points_in_elem, 1, num_elem * BASIS_NUM_PTS, BASIS_NUM_PTS, r_V, d_V);
       }
@@ -148,19 +148,19 @@ inline __device__ void InterpTransposeAtPointsCore(const CeedInt num_elem, const
 
     if (APPLY_ADD && blockDim.z == 1 && points_in_elem == 0) continue;
 
-    // Zero Chebyshev shared memory accumulator
-    if (BASIS_DIM == 1) {
-      ZeroChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
-    } else if (BASIS_DIM == 2) {
-      ZeroChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
-    } else if (BASIS_DIM == 3) {
-      ZeroChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
-    }
+// Zero Chebyshev shared memory accumulator
+#if BASIS_DIM == 1
+    ZeroChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
+#elif BASIS_DIM == 2
+    ZeroChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
+#elif BASIS_DIM == 3
+    ZeroChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
+#endif
     __syncthreads();
 
     // Map from points
     const CeedInt point_block_size = blockDim.x * blockDim.y;
-#if defined(BASIS_USE_WARP_REDUCE) && BASIS_USE_WARP_REDUCE
+#if defined(BASIS_WARP_REDUCE_SIZE) && BASIS_WARP_REDUCE_SIZE
     const CeedInt point_loop_bound = ((points_in_elem + point_block_size - 1) / point_block_size) * point_block_size;
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += point_block_size) {
@@ -173,68 +173,68 @@ inline __device__ void InterpTransposeAtPointsCore(const CeedInt num_elem, const
         ReadPoint<BASIS_DIM, BASIS_NUM_PTS>(data, elem, i, points_in_elem, 1, num_elem * BASIS_NUM_PTS, BASIS_NUM_PTS, d_X, r_X);
         ReadPoint<BASIS_NUM_COMP, BASIS_NUM_PTS>(data, elem, i, points_in_elem, 1, num_elem * BASIS_NUM_PTS, BASIS_NUM_PTS, d_U, r_U);
       }
-      if (BASIS_DIM == 1) {
-        CeedScalar cheb_x[BASIS_Q_1D];
+#if BASIS_DIM == 1
+      CeedScalar cheb_x[BASIS_Q_1D];
 
-        if (valid_point) ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-        InterpTransposeAtPoints1d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_USE_WARP_REDUCE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, s_C);
-      } else if (BASIS_DIM == 2) {
-        CeedScalar cheb_x[BASIS_Q_1D], cheb_y[BASIS_Q_1D];
+      if (valid_point) ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+      InterpTransposeAtPoints1d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_WARP_REDUCE_SIZE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, s_C);
+#elif BASIS_DIM == 2
+      CeedScalar cheb_x[BASIS_Q_1D], cheb_y[BASIS_Q_1D];
 
-        if (valid_point) {
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
-        }
-        InterpTransposeAtPoints2d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_USE_WARP_REDUCE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, cheb_y,
-                                                                                                             s_C);
-      } else if (BASIS_DIM == 3) {
-        CeedScalar cheb_x[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_z[BASIS_Q_1D];
-
-        if (valid_point) {
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[2], cheb_z);
-        }
-        InterpTransposeAtPoints3d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_USE_WARP_REDUCE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, cheb_y,
-                                                                                                             cheb_z, s_C);
+      if (valid_point) {
+        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
       }
+      InterpTransposeAtPoints2d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_WARP_REDUCE_SIZE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, cheb_y,
+                                                                                                            s_C);
+#elif BASIS_DIM == 3
+    CeedScalar cheb_x[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_z[BASIS_Q_1D];
+
+    if (valid_point) {
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[2], cheb_z);
+    }
+    InterpTransposeAtPoints3d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_WARP_REDUCE_SIZE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, cheb_y,
+                                                                                                          cheb_z, s_C);
+#endif
     }
     __syncthreads();
 
-    // Map from coefficients
-    if (BASIS_DIM == 1) {
-      LoadChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
-      InterpTranspose1d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
-      if (e < num_elem) {
-        if (APPLY_ADD) {
-          SumElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
-        } else {
-          WriteElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
-        }
-      }
-    } else if (BASIS_DIM == 2) {
-      LoadChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
-      InterpTransposeTensor2d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
-      if (e < num_elem) {
-        if (APPLY_ADD) {
-          SumElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-        } else {
-          WriteElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-        }
-      }
-    } else if (BASIS_DIM == 3) {
-      LoadChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
-      InterpTransposeTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
-      if (e < num_elem) {
-        if (APPLY_ADD) {
-          SumElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
-                                                          BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-        } else {
-          WriteElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
-                                                            BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-        }
+// Map from coefficients
+#if BASIS_DIM == 1
+    LoadChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
+    InterpTranspose1d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
+    if (e < num_elem) {
+      if (APPLY_ADD) {
+        SumElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
+      } else {
+        WriteElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
       }
     }
+#elif BASIS_DIM == 2
+    LoadChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
+    InterpTransposeTensor2d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
+    if (e < num_elem) {
+      if (APPLY_ADD) {
+        SumElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+      } else {
+        WriteElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+      }
+    }
+#elif BASIS_DIM == 3
+  LoadChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
+  InterpTransposeTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
+  if (e < num_elem) {
+    if (APPLY_ADD) {
+      SumElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+                                                      BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+    } else {
+      WriteElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+                                                        BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+    }
+  }
+#endif
     __syncthreads();
   }
 }
@@ -294,50 +294,50 @@ extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, 2) __global__
 
     if (blockDim.z == 1 && points_in_elem == 0) continue;
 
-    // Map to Chebyshev coefficients in persistent shared memory
-    if (BASIS_DIM == 1) {
-      ReadElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, d_U, r_U);
-      Interp1d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
-      StoreChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
-    } else if (BASIS_DIM == 2) {
-      ReadElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, d_U, r_U);
-      InterpTensor2d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
-      StoreChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
-    } else if (BASIS_DIM == 3) {
-      ReadElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
-                                                       BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, d_U, r_U);
-      InterpTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
-      StoreChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
-    }
+// Map to Chebyshev coefficients in persistent shared memory
+#if BASIS_DIM == 1
+    ReadElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, d_U, r_U);
+    Interp1d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
+    StoreChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
+#elif BASIS_DIM == 2
+    ReadElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, d_U, r_U);
+    InterpTensor2d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
+    StoreChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
+#elif BASIS_DIM == 3
+    ReadElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+                                                     BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, d_U, r_U);
+    InterpTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_U, s_B, r_C);
+    StoreChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, r_C, s_C);
+#endif
     __syncthreads();
 
     // Map to points
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < points_in_elem; i += blockDim.x * blockDim.y) {
       ReadPoint<BASIS_DIM, BASIS_NUM_PTS>(data, elem, i, points_in_elem, 1, num_elem * BASIS_NUM_PTS, BASIS_NUM_PTS, d_X, r_X);
-      if (BASIS_DIM == 1) {
-        CeedScalar cheb_dx[BASIS_Q_1D];
+#if BASIS_DIM == 1
+      CeedScalar cheb_dx[BASIS_Q_1D];
 
-        ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
-        GradAtPoints1d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_dx, r_V);
-      } else if (BASIS_DIM == 2) {
-        CeedScalar cheb_x[BASIS_Q_1D], cheb_dx[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_dy[BASIS_Q_1D];
+      ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
+      GradAtPoints1d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_dx, r_V);
+#elif BASIS_DIM == 2
+      CeedScalar cheb_x[BASIS_Q_1D], cheb_dx[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_dy[BASIS_Q_1D];
 
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-        ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
-        ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[1], cheb_dy);
-        GradAtPoints2d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, cheb_dx, cheb_y, cheb_dy, r_V);
-      } else if (BASIS_DIM == 3) {
-        CeedScalar cheb_x[BASIS_Q_1D], cheb_dx[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_dy[BASIS_Q_1D], cheb_z[BASIS_Q_1D], cheb_dz[BASIS_Q_1D];
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+      ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
+      ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[1], cheb_dy);
+      GradAtPoints2d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, cheb_dx, cheb_y, cheb_dy, r_V);
+#elif BASIS_DIM == 3
+      CeedScalar cheb_x[BASIS_Q_1D], cheb_dx[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_dy[BASIS_Q_1D], cheb_z[BASIS_Q_1D], cheb_dz[BASIS_Q_1D];
 
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-        ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
-        ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[1], cheb_dy);
-        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[2], cheb_z);
-        ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[2], cheb_dz);
-        GradAtPoints3d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, cheb_dx, cheb_y, cheb_dy, cheb_z, cheb_dz, r_V);
-      }
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+      ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
+      ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[1], cheb_dy);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[2], cheb_z);
+      ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[2], cheb_dz);
+      GradAtPoints3d<BASIS_NUM_COMP, BASIS_Q_1D>(s_C, cheb_x, cheb_dx, cheb_y, cheb_dy, cheb_z, cheb_dz, r_V);
+#endif
       if (e < num_elem) {
         WritePoint<BASIS_NUM_COMP * BASIS_DIM, BASIS_NUM_PTS>(data, elem, i, points_in_elem, 1, num_elem * BASIS_NUM_PTS, BASIS_NUM_PTS, r_V, d_V);
       }
@@ -387,19 +387,19 @@ inline __device__ void GradTransposeAtPointsCore(const CeedInt num_elem, const C
 
     if (APPLY_ADD && blockDim.z == 1 && points_in_elem == 0) continue;
 
-    // Zero Chebyshev shared memory accumulator
-    if (BASIS_DIM == 1) {
-      ZeroChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
-    } else if (BASIS_DIM == 2) {
-      ZeroChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
-    } else if (BASIS_DIM == 3) {
-      ZeroChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
-    }
+// Zero Chebyshev shared memory accumulator
+#if BASIS_DIM == 1
+    ZeroChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
+#elif BASIS_DIM == 2
+    ZeroChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
+#elif BASIS_DIM == 3
+    ZeroChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C);
+#endif
     __syncthreads();
 
     // Map from points
     const CeedInt point_block_size = blockDim.x * blockDim.y;
-#if defined(BASIS_USE_WARP_REDUCE) && BASIS_USE_WARP_REDUCE
+#if defined(BASIS_WARP_REDUCE_SIZE) && BASIS_WARP_REDUCE_SIZE
     const CeedInt point_loop_bound = ((points_in_elem + point_block_size - 1) / point_block_size) * point_block_size;
 
     for (CeedInt i = threadIdx.x + threadIdx.y * blockDim.x; i < point_loop_bound; i += point_block_size) {
@@ -412,73 +412,73 @@ inline __device__ void GradTransposeAtPointsCore(const CeedInt num_elem, const C
         ReadPoint<BASIS_DIM, BASIS_NUM_PTS>(data, elem, i, points_in_elem, 1, num_elem * BASIS_NUM_PTS, BASIS_NUM_PTS, d_X, r_X);
         ReadPoint<BASIS_NUM_COMP * BASIS_DIM, BASIS_NUM_PTS>(data, elem, i, points_in_elem, 1, num_elem * BASIS_NUM_PTS, BASIS_NUM_PTS, d_U, r_U);
       }
-      if (BASIS_DIM == 1) {
-        CeedScalar cheb_dx[BASIS_Q_1D];
+#if BASIS_DIM == 1
+      CeedScalar cheb_dx[BASIS_Q_1D];
 
-        if (valid_point) ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
-        GradTransposeAtPoints1d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_USE_WARP_REDUCE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_dx, s_C);
-      } else if (BASIS_DIM == 2) {
-        CeedScalar cheb_x[BASIS_Q_1D], cheb_dx[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_dy[BASIS_Q_1D];
+      if (valid_point) ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
+      GradTransposeAtPoints1d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_WARP_REDUCE_SIZE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_dx, s_C);
+#elif BASIS_DIM == 2
+      CeedScalar cheb_x[BASIS_Q_1D], cheb_dx[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_dy[BASIS_Q_1D];
 
-        if (valid_point) {
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-          ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
-          ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[1], cheb_dy);
-        }
-        GradTransposeAtPoints2d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_USE_WARP_REDUCE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, cheb_dx,
-                                                                                                           cheb_y, cheb_dy, s_C);
-      } else if (BASIS_DIM == 3) {
-        CeedScalar cheb_x[BASIS_Q_1D], cheb_dx[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_dy[BASIS_Q_1D], cheb_z[BASIS_Q_1D], cheb_dz[BASIS_Q_1D];
-
-        if (valid_point) {
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
-          ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
-          ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[1], cheb_dy);
-          ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[2], cheb_z);
-          ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[2], cheb_dz);
-        }
-        GradTransposeAtPoints3d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_USE_WARP_REDUCE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, cheb_dx,
-                                                                                                           cheb_y, cheb_dy, cheb_z, cheb_dz, s_C);
+      if (valid_point) {
+        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+        ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
+        ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
+        ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[1], cheb_dy);
       }
+      GradTransposeAtPoints2d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_WARP_REDUCE_SIZE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, cheb_dx,
+                                                                                                          cheb_y, cheb_dy, s_C);
+#elif BASIS_DIM == 3
+    CeedScalar cheb_x[BASIS_Q_1D], cheb_dx[BASIS_Q_1D], cheb_y[BASIS_Q_1D], cheb_dy[BASIS_Q_1D], cheb_z[BASIS_Q_1D], cheb_dz[BASIS_Q_1D];
+
+    if (valid_point) {
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[0], cheb_x);
+      ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[0], cheb_dx);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[1], cheb_y);
+      ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[1], cheb_dy);
+      ChebyshevPolynomialsAtPoint<BASIS_Q_1D>(r_X[2], cheb_z);
+      ChebyshevDerivativeAtPoint<BASIS_Q_1D>(r_X[2], cheb_dz);
+    }
+    GradTransposeAtPoints3d<BASIS_NUM_COMP, BASIS_Q_1D, BASIS_WARP_REDUCE_SIZE, BASIS_SINGLE_WARP_ELEM>(data, valid_point, r_U, cheb_x, cheb_dx,
+                                                                                                        cheb_y, cheb_dy, cheb_z, cheb_dz, s_C);
+#endif
     }
     __syncthreads();
 
-    // Map from coefficients
-    if (BASIS_DIM == 1) {
-      LoadChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
-      InterpTranspose1d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
-      if (e < num_elem) {
-        if (APPLY_ADD) {
-          SumElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
-        } else {
-          WriteElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
-        }
-      }
-    } else if (BASIS_DIM == 2) {
-      LoadChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
-      InterpTransposeTensor2d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
-      if (e < num_elem) {
-        if (APPLY_ADD) {
-          SumElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-        } else {
-          WriteElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-        }
-      }
-    } else if (BASIS_DIM == 3) {
-      LoadChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
-      InterpTransposeTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
-      if (e < num_elem) {
-        if (APPLY_ADD) {
-          SumElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
-                                                          BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-        } else {
-          WriteElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
-                                                            BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-        }
+// Map from coefficients
+#if BASIS_DIM == 1
+    LoadChebShared1d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
+    InterpTranspose1d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
+    if (e < num_elem) {
+      if (APPLY_ADD) {
+        SumElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
+      } else {
+        WriteElementStrided1d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * num_elem, BASIS_P_1D, r_V, d_V);
       }
     }
+#elif BASIS_DIM == 2
+    LoadChebShared2d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
+    InterpTransposeTensor2d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
+    if (e < num_elem) {
+      if (APPLY_ADD) {
+        SumElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+      } else {
+        WriteElementStrided2d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * num_elem, BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+      }
+    }
+#elif BASIS_DIM == 3
+  LoadChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
+  InterpTransposeTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
+  if (e < num_elem) {
+    if (APPLY_ADD) {
+      SumElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+                                                      BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+    } else {
+      WriteElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+                                                        BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+    }
+  }
+#endif
     __syncthreads();
   }
 }
