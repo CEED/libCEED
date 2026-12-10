@@ -199,7 +199,15 @@ static int CeedOperatorApplyAddCore_Hip_gen(CeedOperator op, hipStream_t stream,
     grid           = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
     block_sizes[2] = elems_per_block;
   }
-  CeedInt shared_mem = block_sizes[0] * block_sizes[1] * block_sizes[2] * sizeof(CeedScalar);
+  const CeedInt per_elem_shared_bytes = (block_sizes[0] * block_sizes[1] + data->shared_mem_per_elem) * sizeof(CeedScalar);
+  const CeedInt max_shared_bytes      = hip_data->device_prop.sharedMemPerBlock > 4096 ? hip_data->device_prop.sharedMemPerBlock - 4096
+                                                                                       : hip_data->device_prop.sharedMemPerBlock;
+
+  if (data->shared_mem_per_elem > 0 && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
+    block_sizes[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
+    grid           = num_elem / block_sizes[2] + ((num_elem / block_sizes[2] * block_sizes[2] < num_elem) ? 1 : 0);
+  }
+  CeedInt shared_mem = block_sizes[2] * per_elem_shared_bytes;
 
   CeedCallBackend(CeedTryRunKernelDimShared_Hip(ceed, data->op, stream, grid, block_sizes[0], block_sizes[1], block_sizes[2], shared_mem, is_run_good,
                                                 opargs));
@@ -641,8 +649,15 @@ static int CeedOperatorLinearAssembleAddDiagonalAtPoints_Hip_gen(CeedOperator op
 
     CeedCallBackend(BlockGridCalculate_Hip_gen(data->dim, num_elem, data->max_P_1d, data->Q_1d, block_sizes));
 
+    const CeedInt per_elem_shared_bytes = (block_sizes[0] * block_sizes[1] + data->shared_mem_per_elem) * sizeof(CeedScalar);
+    const CeedInt max_shared_bytes      = hip_data->device_prop.sharedMemPerBlock > 4096 ? hip_data->device_prop.sharedMemPerBlock - 4096
+                                                                                         : hip_data->device_prop.sharedMemPerBlock;
+
+    if (data->shared_mem_per_elem > 0 && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
+      block_sizes[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
+    }
     CeedInt grid       = num_elem / block_sizes[2] + ((num_elem / block_sizes[2] * block_sizes[2] < num_elem) ? 1 : 0);
-    CeedInt shared_mem = block_sizes[0] * block_sizes[1] * block_sizes[2] * sizeof(CeedScalar);
+    CeedInt shared_mem = block_sizes[2] * per_elem_shared_bytes;
 
     CeedCallBackend(CeedTryRunKernelDimShared_Hip(ceed, data->assemble_diagonal, NULL, grid, block_sizes[0], block_sizes[1], block_sizes[2],
                                                   shared_mem, &is_run_good, opargs));
@@ -811,8 +826,15 @@ static int CeedOperatorAssembleSingleAtPoints_Hip_gen(CeedOperator op, CeedInt o
 
     CeedCallBackend(BlockGridCalculate_Hip_gen(data->dim, num_elem, data->max_P_1d, data->Q_1d, block_sizes));
 
+    const CeedInt per_elem_shared_bytes = (block_sizes[0] * block_sizes[1] + data->shared_mem_per_elem) * sizeof(CeedScalar);
+    const CeedInt max_shared_bytes      = Hip_data->device_prop.sharedMemPerBlock > 4096 ? Hip_data->device_prop.sharedMemPerBlock - 4096
+                                                                                         : Hip_data->device_prop.sharedMemPerBlock;
+
+    if (data->shared_mem_per_elem > 0 && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
+      block_sizes[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
+    }
     CeedInt grid       = num_elem / block_sizes[2] + ((num_elem / block_sizes[2] * block_sizes[2] < num_elem) ? 1 : 0);
-    CeedInt shared_mem = block_sizes[0] * block_sizes[1] * block_sizes[2] * sizeof(CeedScalar);
+    CeedInt shared_mem = block_sizes[2] * per_elem_shared_bytes;
 
     CeedCallBackend(CeedTryRunKernelDimShared_Hip(ceed, data->assemble_full, NULL, grid, block_sizes[0], block_sizes[1], block_sizes[2], shared_mem,
                                                   &is_run_good, opargs));
