@@ -17,6 +17,7 @@ typedef struct {
   CeedInt       Q, Q_1d;
   CeedInt       max_P_1d;
   CeedInt       thread_1d;
+  CeedInt       point_block_x, point_block_y;
   CeedInt       shared_mem_per_elem;
   hipStream_t   streams[CEED_COMPOSITE_MAX];
   hipModule_t   module, module_assemble_full, module_assemble_diagonal, module_assemble_qfunction;
