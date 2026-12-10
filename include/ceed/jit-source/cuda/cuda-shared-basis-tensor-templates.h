@@ -7,6 +7,8 @@
 
 /// @file
 /// Internal header for CUDA shared memory tensor product basis templates
+#pragma once
+
 #include <ceed/types.h>
 
 //------------------------------------------------------------------------------
