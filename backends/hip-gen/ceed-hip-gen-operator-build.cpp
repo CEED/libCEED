@@ -568,7 +568,11 @@ static int CeedOperatorComputeAtPointsSharedCheb_Hip_gen(CeedInt num_input_field
   *use_shared_cheb    = false;
   for (CeedInt i = 0; i < num_input_fields; i++) cheb_in_offset[i] = -1;
   for (CeedInt i = 0; i < num_output_fields; i++) cheb_out_offset[i] = -1;
-  if (!is_at_points || Q_1d <= 0) return CEED_ERROR_SUCCESS;
+  if (!is_at_points) return CEED_ERROR_SUCCESS;
+  if (Q_1d <= 0) {
+    *use_shared_cheb = true;
+    return CEED_ERROR_SUCCESS;
+  }
 
   for (CeedInt d = 0; d < max_dim; d++) q_pow *= Q_1d;
 
@@ -605,7 +609,7 @@ static int CeedOperatorComputeAtPointsSharedCheb_Hip_gen(CeedInt num_input_field
       *cheb_shared_stride += num_comp * q_pow;
     }
   }
-  *use_shared_cheb = (*cheb_shared_stride > 0) && (*cheb_shared_stride <= max_cheb_shared_scalars);
+  *use_shared_cheb = (*cheb_shared_stride <= max_cheb_shared_scalars);
   if (!(*use_shared_cheb)) *cheb_shared_stride = 0;
   return CEED_ERROR_SUCCESS;
 }
@@ -680,7 +684,7 @@ static int CeedOperatorComputeAtPointsThreadBlock_Hip_gen(Ceed ceed, CeedInt dim
 // Basis
 //------------------------------------------------------------------------------
 static int CeedOperatorBuildKernelBasis_Hip_gen(std::ostringstream &code, CeedOperator_Hip_gen *data, Tab &tab, CeedInt i,
-                                                const CeedInt field_cheb_in_buffer[], const CeedInt cheb_in_offset[], bool use_shared_cheb,
+                                                const CeedInt field_cheb_in_buffer[], const CeedInt cheb_in_offset[],
                                                 CeedOperatorField op_field, CeedQFunctionField qf_field, CeedInt max_dim, CeedInt Q_1d, bool is_input,
                                                 bool is_all_tensor, bool is_at_points, bool use_3d_slices) {
   bool      is_tensor = true, is_collocated = true;
@@ -723,31 +727,21 @@ static int CeedOperatorBuildKernelBasis_Hip_gen(std::ostringstream &code, CeedOp
         break;
       case CEED_EVAL_INTERP:
         if (is_at_points) {
-          if (use_shared_cheb) {
-            if (field_cheb_in_buffer && field_cheb_in_buffer[i] != i) {
-              code << tab << "CeedScalar *s_c" << var_suffix << " = s_c_in_" << field_cheb_in_buffer[i] << ";\n";
-            } else {
-              std::string function_name = (dim == 1 ? "Interp" : "InterpTensor") + std::to_string(dim) + "d";
-
-              code << tab << "CeedScalar *s_c" << var_suffix << " = s_cheb_elem + " << cheb_in_offset[i] << ";\n";
-              code << tab << "{\n";
-              tab.push();
-              code << tab << "CeedScalar r_c" << var_suffix << "[num_comp" << var_suffix << "*" << (dim >= 3 ? Q_name : "1") << "];\n";
-              code << tab << function_name << "<num_comp" << var_suffix << ", " << P_name << ", " << Q_name << ", OP_T_1D>(data, r_e" << var_suffix
-                   << ", s_B" << var_suffix << ", r_c" << var_suffix << ");\n";
-              code << tab << "StoreChebShared" << dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(data, r_c" << var_suffix << ", s_c"
-                   << var_suffix << ");\n";
-              tab.pop();
-              code << tab << "}\n";
-            }
-          } else if (field_cheb_in_buffer && field_cheb_in_buffer[i] != i) {
-            code << tab << "CeedScalar *r_c" << var_suffix << " = r_c_in_" << field_cheb_in_buffer[i] << ";\n";
+          if (field_cheb_in_buffer && field_cheb_in_buffer[i] != i) {
+            code << tab << "CeedScalar *s_c" << var_suffix << " = s_c_in_" << field_cheb_in_buffer[i] << ";\n";
           } else {
             std::string function_name = (dim == 1 ? "Interp" : "InterpTensor") + std::to_string(dim) + "d";
 
+            code << tab << "CeedScalar *s_c" << var_suffix << " = s_cheb_elem + " << cheb_in_offset[i] << ";\n";
+            code << tab << "{\n";
+            tab.push();
             code << tab << "CeedScalar r_c" << var_suffix << "[num_comp" << var_suffix << "*" << (dim >= 3 ? Q_name : "1") << "];\n";
             code << tab << function_name << "<num_comp" << var_suffix << ", " << P_name << ", " << Q_name << ", OP_T_1D>(data, r_e" << var_suffix
                  << ", s_B" << var_suffix << ", r_c" << var_suffix << ");\n";
+            code << tab << "StoreChebShared" << dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(data, r_c" << var_suffix << ", s_c"
+                 << var_suffix << ");\n";
+            tab.pop();
+            code << tab << "}\n";
           }
         } else {
           std::string function_name = is_tensor ? ((dim == 1 ? "Interp" : "InterpTensor") + std::string(is_collocated ? "CollocatedNodes" : "") +
@@ -762,31 +756,21 @@ static int CeedOperatorBuildKernelBasis_Hip_gen(std::ostringstream &code, CeedOp
         break;
       case CEED_EVAL_GRAD:
         if (is_at_points) {
-          if (use_shared_cheb) {
-            if (field_cheb_in_buffer && field_cheb_in_buffer[i] != i) {
-              code << tab << "CeedScalar *s_c" << var_suffix << " = s_c_in_" << field_cheb_in_buffer[i] << ";\n";
-            } else {
-              std::string function_name = (dim == 1 ? "Interp" : "InterpTensor") + std::to_string(dim) + "d";
-
-              code << tab << "CeedScalar *s_c" << var_suffix << " = s_cheb_elem + " << cheb_in_offset[i] << ";\n";
-              code << tab << "{\n";
-              tab.push();
-              code << tab << "CeedScalar r_c" << var_suffix << "[num_comp" << var_suffix << "*" << (dim >= 3 ? Q_name : "1") << "];\n";
-              code << tab << function_name << "<num_comp" << var_suffix << ", " << P_name << ", " << Q_name << ", OP_T_1D>(data, r_e" << var_suffix
-                   << ", s_B" << var_suffix << ", r_c" << var_suffix << ");\n";
-              code << tab << "StoreChebShared" << dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(data, r_c" << var_suffix << ", s_c"
-                   << var_suffix << ");\n";
-              tab.pop();
-              code << tab << "}\n";
-            }
-          } else if (field_cheb_in_buffer && field_cheb_in_buffer[i] != i) {
-            code << tab << "CeedScalar *r_c" << var_suffix << " = r_c_in_" << field_cheb_in_buffer[i] << ";\n";
+          if (field_cheb_in_buffer && field_cheb_in_buffer[i] != i) {
+            code << tab << "CeedScalar *s_c" << var_suffix << " = s_c_in_" << field_cheb_in_buffer[i] << ";\n";
           } else {
             std::string function_name = (dim == 1 ? "Interp" : "InterpTensor") + std::to_string(dim) + "d";
 
+            code << tab << "CeedScalar *s_c" << var_suffix << " = s_cheb_elem + " << cheb_in_offset[i] << ";\n";
+            code << tab << "{\n";
+            tab.push();
             code << tab << "CeedScalar r_c" << var_suffix << "[num_comp" << var_suffix << "*" << (dim >= 3 ? Q_name : "1") << "];\n";
             code << tab << function_name << "<num_comp" << var_suffix << ", " << P_name << ", " << Q_name << ", OP_T_1D>(data, r_e" << var_suffix
                  << ", s_B" << var_suffix << ", r_c" << var_suffix << ");\n";
+            code << tab << "StoreChebShared" << dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(data, r_c" << var_suffix << ", s_c"
+                 << var_suffix << ");\n";
+            tab.pop();
+            code << tab << "}\n";
           }
         } else if (use_3d_slices) {
           std::string function_name =
@@ -938,14 +922,8 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
       case CEED_EVAL_INTERP:
         if (is_at_points) {
           // Accumulator for point data
-          if (use_shared_cheb) {
-            code << tab << "CeedScalar *s_c" << var_suffix << " = s_cheb_elem + " << cheb_out_offset[i] << ";\n";
-            code << tab << "ZeroChebShared" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(data, s_c" << var_suffix << ");\n";
-          } else {
-            code << tab << "CeedScalar r_c" << var_suffix << "[num_comp" << var_suffix << "*" << (max_dim >= 3 ? Q_name : "1") << "];\n";
-            code << tab << "for (CeedInt i = 0; i < num_comp" << var_suffix << "*" << (max_dim >= 3 ? Q_name : "1") << "; i++) r_c" << var_suffix
-                 << "[i] = (CeedScalar)0.0;\n";
-          }
+          code << tab << "CeedScalar *s_c" << var_suffix << " = s_cheb_elem + " << cheb_out_offset[i] << ";\n";
+          code << tab << "ZeroChebShared" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(data, s_c" << var_suffix << ");\n";
         } else {
           code << tab << "CeedScalar r_q" << var_suffix << "[num_comp" << var_suffix << "*" << (is_all_tensor && (max_dim >= 3) ? Q_name : "1")
                << "];\n";
@@ -954,14 +932,8 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
       case CEED_EVAL_GRAD:
         if (is_at_points) {
           // Accumulator for point data
-          if (use_shared_cheb) {
-            code << tab << "CeedScalar *s_c" << var_suffix << " = s_cheb_elem + " << cheb_out_offset[i] << ";\n";
-            code << tab << "ZeroChebShared" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(data, s_c" << var_suffix << ");\n";
-          } else {
-            code << tab << "CeedScalar r_c" << var_suffix << "[num_comp" << var_suffix << "*" << (max_dim >= 3 ? Q_name : "1") << "];\n";
-            code << tab << "for (CeedInt i = 0; i < num_comp" << var_suffix << "*" << (max_dim >= 3 ? Q_name : "1") << "; i++) r_c" << var_suffix
-                 << "[i] = (CeedScalar)0.0;\n";
-          }
+          code << tab << "CeedScalar *s_c" << var_suffix << " = s_cheb_elem + " << cheb_out_offset[i] << ";\n";
+          code << tab << "ZeroChebShared" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(data, s_c" << var_suffix << ");\n";
         } else if (use_3d_slices) {
           // Accumulator for gradient slices
           code << tab << "CeedScalar r_q" << var_suffix << "[num_comp" << var_suffix << "*" << Q_name << "];\n";
@@ -1096,34 +1068,23 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
           break;
         case CEED_EVAL_INTERP:
           code << tab << "CeedScalar r_s" << var_suffix << "[num_comp" << var_suffix << "];\n";
-          if (use_shared_cheb) {
-            code << tab << "if (valid_point) InterpAtPointsSharedPrecomp" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(s_c"
-                 << var_suffix << ", cheb_in_x";
-            if (max_dim >= 2) code << ", cheb_in_y";
-            if (max_dim >= 3) code << ", cheb_in_z";
-            code << ", r_s" << var_suffix << ");\n";
-          } else {
-            code << tab << "InterpAtPoints" << max_dim << "d<num_comp" << var_suffix << ", max_num_points, " << P_name << ", " << Q_name
-                 << ">(data, i, r_c" << var_suffix << ", r_x, r_s" << var_suffix << ");\n";
-          }
+          code << tab << "if (valid_point) InterpAtPoints" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(s_c" << var_suffix
+               << ", cheb_in_x";
+          if (max_dim >= 2) code << ", cheb_in_y";
+          if (max_dim >= 3) code << ", cheb_in_z";
+          code << ", r_s" << var_suffix << ");\n";
           break;
         case CEED_EVAL_GRAD:
           code << tab << "CeedScalar r_s" << var_suffix << "[num_comp" << var_suffix << "*dim" << var_suffix << "];\n";
-          if (use_shared_cheb) {
-            code << tab << "if (valid_point) GradAtPointsSharedPrecomp" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(s_c"
-                 << var_suffix;
-            if (max_dim == 1) {
-              code << ", cheb_in_dx";
-            } else if (max_dim == 2) {
-              code << ", cheb_in_x, cheb_in_dx, cheb_in_y, cheb_in_dy";
-            } else {
-              code << ", cheb_in_x, cheb_in_dx, cheb_in_y, cheb_in_dy, cheb_in_z, cheb_in_dz";
-            }
-            code << ", r_s" << var_suffix << ");\n";
+          code << tab << "if (valid_point) GradAtPoints" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name << ">(s_c" << var_suffix;
+          if (max_dim == 1) {
+            code << ", cheb_in_dx";
+          } else if (max_dim == 2) {
+            code << ", cheb_in_x, cheb_in_dx, cheb_in_y, cheb_in_dy";
           } else {
-            code << tab << "GradAtPoints" << max_dim << "d<num_comp" << var_suffix << ", max_num_points, " << P_name << ", " << Q_name
-                 << ">(data, i, r_c" << var_suffix << ", r_x, r_s" << var_suffix << ");\n";
+            code << ", cheb_in_x, cheb_in_dx, cheb_in_y, cheb_in_dy, cheb_in_z, cheb_in_dz";
           }
+          code << ", r_s" << var_suffix << ");\n";
           break;
         case CEED_EVAL_WEIGHT:
           code << tab << "CeedScalar r_s" << var_suffix << "[1];\n";
@@ -1409,44 +1370,23 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
           break;
         }
         case CEED_EVAL_INTERP:
-          if (use_shared_cheb) {
-            code << tab << "InterpTransposeAtPointsSharedPrecomp" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name
-                 << ", OP_USE_WARP_REDUCE, OP_SINGLE_WARP_ELEM>(data, valid_point, r_s" << var_suffix << ", cheb_out_x";
-            if (max_dim >= 2) code << ", cheb_out_y";
-            if (max_dim >= 3) code << ", cheb_out_z";
-            code << ", s_c" << var_suffix << ");\n";
-          } else {
-            code << tab << "if (i >= points_in_elem) {\n";
-            tab.push();
-            code << tab << "for (CeedInt j = 0; j < num_comp" << var_suffix << "; j++) r_s" << var_suffix << "[j] = (CeedScalar)0.0;\n";
-            tab.pop();
-            code << tab << "}\n";
-            code << tab << "InterpTransposeAtPoints" << max_dim << "d<num_comp" << var_suffix << ", max_num_points, " << P_name << ", " << Q_name
-                 << ">(data, i, r_s" << var_suffix << ", r_x, r_c" << var_suffix << ");\n";
-          }
+          code << tab << "InterpTransposeAtPoints" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name
+               << ", OP_USE_WARP_REDUCE, OP_SINGLE_WARP_ELEM>(data, valid_point, r_s" << var_suffix << ", cheb_out_x";
+          if (max_dim >= 2) code << ", cheb_out_y";
+          if (max_dim >= 3) code << ", cheb_out_z";
+          code << ", s_c" << var_suffix << ");\n";
           break;
         case CEED_EVAL_GRAD:
-          if (use_shared_cheb) {
-            code << tab << "GradTransposeAtPointsSharedPrecomp" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name
-                 << ", OP_USE_WARP_REDUCE, OP_SINGLE_WARP_ELEM>(data, valid_point, r_s" << var_suffix;
-            if (max_dim == 1) {
-              code << ", cheb_out_dx";
-            } else if (max_dim == 2) {
-              code << ", cheb_out_x, cheb_out_dx, cheb_out_y, cheb_out_dy";
-            } else {
-              code << ", cheb_out_x, cheb_out_dx, cheb_out_y, cheb_out_dy, cheb_out_z, cheb_out_dz";
-            }
-            code << ", s_c" << var_suffix << ");\n";
+          code << tab << "GradTransposeAtPoints" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name
+               << ", OP_USE_WARP_REDUCE, OP_SINGLE_WARP_ELEM>(data, valid_point, r_s" << var_suffix;
+          if (max_dim == 1) {
+            code << ", cheb_out_dx";
+          } else if (max_dim == 2) {
+            code << ", cheb_out_x, cheb_out_dx, cheb_out_y, cheb_out_dy";
           } else {
-            code << tab << "if (i >= points_in_elem) {\n";
-            tab.push();
-            code << tab << "for (CeedInt j = 0; j < num_comp" << var_suffix << "*dim" << var_suffix << "; j++) r_s" << var_suffix
-                 << "[j] = (CeedScalar)0.0;\n";
-            tab.pop();
-            code << tab << "}\n";
-            code << tab << "GradTransposeAtPoints" << max_dim << "d<num_comp" << var_suffix << ", max_num_points, " << P_name << ", " << Q_name
-                 << ">(data, i, r_s" << var_suffix << ", r_x, r_c" << var_suffix << ");\n";
+            code << ", cheb_out_x, cheb_out_dx, cheb_out_y, cheb_out_dy, cheb_out_z, cheb_out_dz";
           }
+          code << ", s_c" << var_suffix << ");\n";
           break;
           // LCOV_EXCL_START
         case CEED_EVAL_WEIGHT:
@@ -2034,11 +1974,21 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
   CeedCallBackend(CeedOperatorComputeAtPointsSharedCheb_Hip_gen(num_input_fields, op_input_fields, qf_input_fields, field_cheb_in_buffer,
                                                                 num_output_fields, op_output_fields, qf_output_fields, max_dim, Q_1d, is_at_points,
                                                                 cheb_in_offset, cheb_out_offset, &cheb_shared_stride, &use_shared_cheb));
+  if (is_at_points && !use_shared_cheb) {
+    data->use_fallback = true;
+    *is_good_build     = false;
+    CeedCallBackend(CeedOperatorSetSetupDone(op));
+    CeedCallBackend(CeedDestroy(&ceed));
+    CeedCallBackend(CeedQFunctionDestroy(&qf));
+    return CEED_ERROR_SUCCESS;
+  }
   data->shared_mem_per_elem = cheb_shared_stride;
   if (use_shared_cheb) {
     code << tab << "if (blockDim.z == 1 && points.num_per_elem[elem] == 0) continue;\n";
-    code << tab << "CeedScalar *s_cheb_elem = slice + blockDim.z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D") << " + data.t_id_z*"
-         << cheb_shared_stride << ";\n";
+    if (cheb_shared_stride > 0) {
+      code << tab << "CeedScalar *s_cheb_elem = slice + blockDim.z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D")
+           << " + data.t_id_z*" << cheb_shared_stride << ";\n";
+    }
   }
 
   // -- Input restriction and basis
@@ -2055,7 +2005,7 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
                                                                max_dim, Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
 
     // ---- Basis action
-    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset, use_shared_cheb,
+    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset,
                                                          op_input_fields[f], qf_input_fields[f], max_dim, Q_1d, true, is_all_tensor, is_at_points,
                                                          use_3d_slices));
   }
@@ -2075,7 +2025,7 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
     code << tab << "// ---- Output field " << i << ": " << field_name << "\n";
 
     // ---- Basis action
-    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, i, NULL, NULL, false, op_output_fields[i], qf_output_fields[i], max_dim,
+    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, i, NULL, NULL, op_output_fields[i], qf_output_fields[i], max_dim,
                                                          Q_1d, false, is_all_tensor, is_at_points, use_3d_slices));
 
     // ---- Restriction
@@ -2488,11 +2438,20 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
   CeedCallBackend(CeedOperatorComputeAtPointsSharedCheb_Hip_gen(num_input_fields, op_input_fields, qf_input_fields, field_cheb_in_buffer,
                                                                 num_output_fields, op_output_fields, qf_output_fields, max_dim, Q_1d, is_at_points,
                                                                 cheb_in_offset, cheb_out_offset, &cheb_shared_stride, &use_shared_cheb));
+  if (is_at_points && !use_shared_cheb) {
+    data->use_assembly_fallback = true;
+    *is_good_build              = false;
+    CeedCallBackend(CeedDestroy(&ceed));
+    CeedCallBackend(CeedQFunctionDestroy(&qf));
+    return CEED_ERROR_SUCCESS;
+  }
   data->shared_mem_per_elem = cheb_shared_stride;
   if (use_shared_cheb) {
     code << tab << "if (blockDim.z == 1 && points.num_per_elem[elem] == 0) continue;\n";
-    code << tab << "CeedScalar *s_cheb_elem = slice + blockDim.z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D") << " + data.t_id_z*"
-         << cheb_shared_stride << ";\n";
+    if (cheb_shared_stride > 0) {
+      code << tab << "CeedScalar *s_cheb_elem = slice + blockDim.z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D")
+           << " + data.t_id_z*" << cheb_shared_stride << ";\n";
+    }
   }
 
   // -- Input restriction and basis
@@ -2532,7 +2491,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
                                                                  max_dim, Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
 
       // ---- Basis action
-      CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset, use_shared_cheb,
+      CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset,
                                                            op_input_fields[f], qf_input_fields[f], max_dim, Q_1d, true, is_all_tensor, is_at_points,
                                                            use_3d_slices));
     }
@@ -2569,7 +2528,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
     code << tab << "// ---- Input field " << f << ": " << field_name << "\n";
 
     // ---- Basis action
-    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset, use_shared_cheb,
+    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset,
                                                          op_input_fields[f], qf_input_fields[f], max_dim, Q_1d, true, is_all_tensor, is_at_points,
                                                          use_3d_slices));
   }
@@ -2599,7 +2558,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
     code << tab << "// ---- Output field " << i << ": " << field_name << "\n";
 
     // ---- Basis action
-    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, i, NULL, NULL, false, op_output_fields[i], qf_output_fields[i], max_dim,
+    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, i, NULL, NULL, op_output_fields[i], qf_output_fields[i], max_dim,
                                                          Q_1d, false, is_all_tensor, is_at_points, use_3d_slices));
 
     // ---- Restriction
@@ -3208,7 +3167,7 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
                                                                  max_dim, Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
 
       // ---- Basis action
-      CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, NULL, NULL, false, op_input_fields[f], qf_input_fields[f], max_dim,
+      CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, NULL, NULL, op_input_fields[f], qf_input_fields[f], max_dim,
                                                            Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
     }
   }
