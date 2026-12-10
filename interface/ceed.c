@@ -1848,6 +1848,21 @@ int CeedGetNumViewTabs(Ceed ceed, CeedInt *num_tabs) {
   return CEED_ERROR_SUCCESS;
 }
 
+/**
+  @brief View a boolean libCEED environment variable
+
+  @param[in] tabs         Spaces to prepend when printing
+  @param[in] suffix       Suffix of environment flag function names
+  @param[in] value        Value of the flag
+  @param[in] default_flag Default variable of the flag
+  @param[in] flag         Environment variable object
+  @param[in] stream       Filestream to write to
+  @param[in] ....         Aliases for the environment variable name
+
+  @return An error code: 0 - success, otherwise - failure
+
+  @ref User
+**/
 static inline int CeedViewEnvFlag(const char *tabs, const char *suffix, const bool value, bool default_flag, CeedEnvFlag *flag, FILE *stream, ...) {
   va_list     args;
   const char *alias;
@@ -1883,6 +1898,21 @@ static inline int CeedViewEnvFlag(const char *tabs, const char *suffix, const bo
   return CEED_ERROR_SUCCESS;
 }
 
+/**
+  @brief View a string libCEED environment variable
+
+  @param[in] tabs         Spaces to prepend when printing
+  @param[in] suffix       Suffix of environment flag function names
+  @param[in] value        Value of the string
+  @param[in] default_flag Default value of the string
+  @param[in] flag         Environment variable object
+  @param[in] stream       Filestream to write to
+  @param[in] ....         Aliases for the environment variable name
+
+  @return An error code: 0 - success, otherwise - failure
+
+  @ref User
+**/
 static inline int CeedViewEnvString(const char *tabs, const char *suffix, const char *value, const char *default_value, CeedEnvString *str,
                                     FILE *stream, ...) {
   va_list     args;

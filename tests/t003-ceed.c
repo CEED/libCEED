@@ -11,7 +11,7 @@ int main(int argc, char **argv) {
 
   CeedView(ceed, stdout);
 
-  CeedSetNumViewTabs(ceed, 1);
+  CeedSetNumViewTabs(ceed, 2);
   CeedView(ceed, stdout);
 
   // Check CeedObject interface
@@ -19,6 +19,7 @@ int main(int argc, char **argv) {
     Ceed ceed_copy = NULL;
 
     CeedReferenceCopy(ceed, &ceed_copy);
+    CeedObjectSetNumViewTabs((CeedObject)ceed_copy, 0);
     CeedObjectView((CeedObject)ceed_copy, stdout);
     CeedObjectDestroy((CeedObject *)&ceed_copy);
   }
