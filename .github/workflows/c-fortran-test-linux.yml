@@ -50,10 +50,9 @@ jobs:
         CEED_JIT_ERROR_ON_FAILURE: 1
       run: |
         make info
-        NUM_JOBS=$(getconf _NPROCESSORS_ONLN)
         # Note: set CEED_CPU_JIT_CXX here to ensure value is stored in the binary
-        CEED_CPU_JIT_CXX="$CXX" make -j$NUM_JOBS
-        make JUNIT_BATCH="${{ matrix.os }}-${{ matrix.compiler }}" junit -j$NUM_JOBS
+        CEED_CPU_JIT_CXX="$CXX" make -j
+        make JUNIT_BATCH="${{ matrix.os }}-${{ matrix.compiler }}" junit -j
     - name: Collect coverage
       run: |
         lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused

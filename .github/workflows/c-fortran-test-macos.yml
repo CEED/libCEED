@@ -52,14 +52,13 @@ jobs:
       run: $CC --version | head -1
     - name: Build and test libCEED
       env:
-        NUM_JOBS: 2
         OPT: -O2 -g -ffp-contract=fast
         CEED_CACHE_BASE_DIR: $PWD/temp
         CEED_JIT_ERROR_ON_FAILURE: 1
       run: |
         make info
         make -j
-        make PKGCONF=$(brew --prefix pkgconf)/bin/pkgconf JUNIT_BATCH="${{ matrix.os }}-${{ matrix.compiler }}" junit -j$NUM_JOBS
+        make PKGCONF=$(brew --prefix pkgconf)/bin/pkgconf JUNIT_BATCH="${{ matrix.os }}-${{ matrix.compiler }}" junit -j
     - name: Collect coverage
       if: ${{ matrix.compiler == 'gcc' }}
       run: |
