@@ -39,9 +39,9 @@ jobs:
         CEED_TEST_RUNNER: qemu-ppc64le -L /usr/powerpc64le-linux-gnu
         CEED_JIT_ERROR_ON_FAILURE: 1
       run: |
-        make -j build/t000-ceed
-        file build/t000-ceed | grep -F 'PowerPC'
-        $CEED_TEST_RUNNER build/t000-ceed /cpu/self/ref/serial
+        make -j build/t500-operator
+        file build/t500-operator | grep -F 'PowerPC'
+        $CEED_TEST_RUNNER build/t500-operator /cpu/self/ref/serial
         make JUNIT_BATCH="IBMPower-${{ matrix.os }}-${{ matrix.compiler }}" junit -j
     - name: Collect coverage
       run: |
