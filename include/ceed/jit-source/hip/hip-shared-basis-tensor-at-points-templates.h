@@ -41,9 +41,12 @@ inline __device__ void ChebyshevDerivativeAtPoint(const CeedScalar x, CeedScalar
 //------------------------------------------------------------------------------
 // Wavefront reduction helpers for low-order AtPoints transpose
 //------------------------------------------------------------------------------
+template <int REDUCE_WIDTH>
 inline __device__ CeedScalar WarpReduceSumAtPoints(CeedScalar val) {
-  for (CeedInt offset = warpSize / 2; offset > 0; offset >>= 1) {
-    val += __shfl_down(val, offset);
+  if (REDUCE_WIDTH == warpSize) {
+    for (CeedInt offset = REDUCE_WIDTH / 2; offset > 0; offset >>= 1) val += __shfl_down(val, offset);
+  } else {
+    for (CeedInt offset = REDUCE_WIDTH / 2; offset > 0; offset >>= 1) val += __shfl_xor(val, offset);
   }
   return val;
 }
@@ -108,18 +111,18 @@ inline __device__ void GradAtPoints1d(const CeedScalar *__restrict__ s_C, const 
 }
 
 // 1D interpolate transpose
-template <int NUM_COMP, int Q_1D, int USE_WARP_REDUCE = 0, int SINGLE_WARP_ELEM = 0>
+template <int NUM_COMP, int Q_1D, int WARP_REDUCE_SIZE = 0, int SINGLE_WARP_ELEM = 0>
 inline __device__ void InterpTransposeAtPoints1d(SharedData_Hip &data, const bool valid_point, const CeedScalar *__restrict__ r_U,
                                                  const CeedScalar *__restrict__ cheb_x, CeedScalar *__restrict__ s_C) {
-  if (USE_WARP_REDUCE) {
-    const CeedInt lane_id = data.t_id_x & (warpSize - 1);
+  if (WARP_REDUCE_SIZE > 0) {
+    const CeedInt lane_id = data.t_id_x & ((WARP_REDUCE_SIZE > 0 ? WARP_REDUCE_SIZE : 1) - 1);
 
     for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
       CeedScalar      *s_c_comp = s_C + comp * Q_1D;
       const CeedScalar r_u      = valid_point ? r_U[comp] : (CeedScalar)0.0;
 
       for (CeedInt i = 0; i < Q_1D; i++) {
-        const CeedScalar val = WarpReduceSumAtPoints(valid_point ? cheb_x[i] * r_u : (CeedScalar)0.0);
+        const CeedScalar val = WarpReduceSumAtPoints<WARP_REDUCE_SIZE>(valid_point ? cheb_x[i] * r_u : (CeedScalar)0.0);
 
         WarpStoreChebAtPoints<SINGLE_WARP_ELEM>(lane_id, &s_c_comp[i], val);
       }
@@ -140,18 +143,18 @@ inline __device__ void InterpTransposeAtPoints1d(SharedData_Hip &data, const boo
 }
 
 // 1D derivatives transpose
-template <int NUM_COMP, int Q_1D, int USE_WARP_REDUCE = 0, int SINGLE_WARP_ELEM = 0>
+template <int NUM_COMP, int Q_1D, int WARP_REDUCE_SIZE = 0, int SINGLE_WARP_ELEM = 0>
 inline __device__ void GradTransposeAtPoints1d(SharedData_Hip &data, const bool valid_point, const CeedScalar *__restrict__ r_U,
                                                const CeedScalar *__restrict__ cheb_dx, CeedScalar *__restrict__ s_C) {
-  if (USE_WARP_REDUCE) {
-    const CeedInt lane_id = data.t_id_x & (warpSize - 1);
+  if (WARP_REDUCE_SIZE > 0) {
+    const CeedInt lane_id = data.t_id_x & ((WARP_REDUCE_SIZE > 0 ? WARP_REDUCE_SIZE : 1) - 1);
 
     for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
       CeedScalar      *s_c_comp = s_C + comp * Q_1D;
       const CeedScalar r_u      = valid_point ? r_U[comp] : (CeedScalar)0.0;
 
       for (CeedInt i = 0; i < Q_1D; i++) {
-        const CeedScalar val = WarpReduceSumAtPoints(valid_point ? cheb_dx[i] * r_u : (CeedScalar)0.0);
+        const CeedScalar val = WarpReduceSumAtPoints<WARP_REDUCE_SIZE>(valid_point ? cheb_dx[i] * r_u : (CeedScalar)0.0);
 
         WarpStoreChebAtPoints<SINGLE_WARP_ELEM>(lane_id, &s_c_comp[i], val);
       }
@@ -248,12 +251,12 @@ inline __device__ void GradAtPoints2d(const CeedScalar *__restrict__ s_C, const 
 }
 
 // 2D interpolate transpose
-template <int NUM_COMP, int Q_1D, int USE_WARP_REDUCE = 0, int SINGLE_WARP_ELEM = 0>
+template <int NUM_COMP, int Q_1D, int WARP_REDUCE_SIZE = 0, int SINGLE_WARP_ELEM = 0>
 inline __device__ void InterpTransposeAtPoints2d(SharedData_Hip &data, const bool valid_point, const CeedScalar *__restrict__ r_U,
                                                  const CeedScalar *__restrict__ cheb_x, const CeedScalar *__restrict__ cheb_y,
                                                  CeedScalar *__restrict__ s_C) {
-  if (USE_WARP_REDUCE) {
-    const CeedInt lane_id = (data.t_id_x + data.t_id_y * blockDim.x) & (warpSize - 1);
+  if (WARP_REDUCE_SIZE > 0) {
+    const CeedInt lane_id = (data.t_id_x + data.t_id_y * blockDim.x) & ((WARP_REDUCE_SIZE > 0 ? WARP_REDUCE_SIZE : 1) - 1);
 
     for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
       CeedScalar      *s_c_comp = s_C + comp * Q_1D * Q_1D;
@@ -263,7 +266,7 @@ inline __device__ void InterpTransposeAtPoints2d(SharedData_Hip &data, const boo
         const CeedScalar y_u = valid_point ? cheb_y[i] * r_u : (CeedScalar)0.0;
 
         for (CeedInt j = 0; j < Q_1D; j++) {
-          const CeedScalar val = WarpReduceSumAtPoints(valid_point ? cheb_x[j] * y_u : (CeedScalar)0.0);
+          const CeedScalar val = WarpReduceSumAtPoints<WARP_REDUCE_SIZE>(valid_point ? cheb_x[j] * y_u : (CeedScalar)0.0);
 
           WarpStoreChebAtPoints<SINGLE_WARP_ELEM>(lane_id, &s_c_comp[j + i * Q_1D], val);
         }
@@ -290,13 +293,13 @@ inline __device__ void InterpTransposeAtPoints2d(SharedData_Hip &data, const boo
 }
 
 // 2D derivatives transpose
-template <int NUM_COMP, int Q_1D, int USE_WARP_REDUCE = 0, int SINGLE_WARP_ELEM = 0>
+template <int NUM_COMP, int Q_1D, int WARP_REDUCE_SIZE = 0, int SINGLE_WARP_ELEM = 0>
 inline __device__ void GradTransposeAtPoints2d(SharedData_Hip &data, const bool valid_point, const CeedScalar *__restrict__ r_U,
                                                const CeedScalar *__restrict__ cheb_x, const CeedScalar *__restrict__ cheb_dx,
                                                const CeedScalar *__restrict__ cheb_y, const CeedScalar *__restrict__ cheb_dy,
                                                CeedScalar *__restrict__ s_C) {
-  if (USE_WARP_REDUCE) {
-    const CeedInt lane_id = (data.t_id_x + data.t_id_y * blockDim.x) & (warpSize - 1);
+  if (WARP_REDUCE_SIZE > 0) {
+    const CeedInt lane_id = (data.t_id_x + data.t_id_y * blockDim.x) & ((WARP_REDUCE_SIZE > 0 ? WARP_REDUCE_SIZE : 1) - 1);
 
     for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
       CeedScalar      *s_c_comp = s_C + comp * Q_1D * Q_1D;
@@ -308,7 +311,7 @@ inline __device__ void GradTransposeAtPoints2d(SharedData_Hip &data, const bool 
         const CeedScalar dy_uy = valid_point ? cheb_dy[i] * r_u_y : (CeedScalar)0.0;
 
         for (CeedInt j = 0; j < Q_1D; j++) {
-          const CeedScalar val = WarpReduceSumAtPoints(valid_point ? (cheb_dx[j] * y_ux + cheb_x[j] * dy_uy) : (CeedScalar)0.0);
+          const CeedScalar val = WarpReduceSumAtPoints<WARP_REDUCE_SIZE>(valid_point ? (cheb_dx[j] * y_ux + cheb_x[j] * dy_uy) : (CeedScalar)0.0);
 
           WarpStoreChebAtPoints<SINGLE_WARP_ELEM>(lane_id, &s_c_comp[j + i * Q_1D], val);
         }
@@ -437,12 +440,12 @@ inline __device__ void GradAtPoints3d(const CeedScalar *__restrict__ s_C, const 
 }
 
 // 3D interpolate transpose
-template <int NUM_COMP, int Q_1D, int USE_WARP_REDUCE = 0, int SINGLE_WARP_ELEM = 0>
+template <int NUM_COMP, int Q_1D, int WARP_REDUCE_SIZE = 0, int SINGLE_WARP_ELEM = 0>
 inline __device__ void InterpTransposeAtPoints3d(SharedData_Hip &data, const bool valid_point, const CeedScalar *__restrict__ r_U,
                                                  const CeedScalar *__restrict__ cheb_x, const CeedScalar *__restrict__ cheb_y,
                                                  const CeedScalar *__restrict__ cheb_z, CeedScalar *__restrict__ s_C) {
-  if (USE_WARP_REDUCE) {
-    const CeedInt lane_id = (data.t_id_x + data.t_id_y * blockDim.x) & (warpSize - 1);
+  if (WARP_REDUCE_SIZE > 0) {
+    const CeedInt lane_id = (data.t_id_x + data.t_id_y * blockDim.x) & ((WARP_REDUCE_SIZE > 0 ? WARP_REDUCE_SIZE : 1) - 1);
 
     for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
       CeedScalar      *s_c_comp = s_C + comp * Q_1D * Q_1D * Q_1D;
@@ -455,7 +458,7 @@ inline __device__ void InterpTransposeAtPoints3d(SharedData_Hip &data, const boo
           const CeedScalar yz_u = valid_point ? cheb_y[i] * z_u : (CeedScalar)0.0;
 
           for (CeedInt j = 0; j < Q_1D; j++) {
-            const CeedScalar val = WarpReduceSumAtPoints(valid_point ? cheb_x[j] * yz_u : (CeedScalar)0.0);
+            const CeedScalar val = WarpReduceSumAtPoints<WARP_REDUCE_SIZE>(valid_point ? cheb_x[j] * yz_u : (CeedScalar)0.0);
 
             WarpStoreChebAtPoints<SINGLE_WARP_ELEM>(lane_id, &s_c_comp[j + (i + k * Q_1D) * Q_1D], val);
           }
@@ -487,14 +490,14 @@ inline __device__ void InterpTransposeAtPoints3d(SharedData_Hip &data, const boo
 }
 
 // 3D derivatives transpose
-template <int NUM_COMP, int Q_1D, int USE_WARP_REDUCE = 0, int SINGLE_WARP_ELEM = 0>
+template <int NUM_COMP, int Q_1D, int WARP_REDUCE_SIZE = 0, int SINGLE_WARP_ELEM = 0>
 inline __device__ void GradTransposeAtPoints3d(SharedData_Hip &data, const bool valid_point, const CeedScalar *__restrict__ r_U,
                                                const CeedScalar *__restrict__ cheb_x, const CeedScalar *__restrict__ cheb_dx,
                                                const CeedScalar *__restrict__ cheb_y, const CeedScalar *__restrict__ cheb_dy,
                                                const CeedScalar *__restrict__ cheb_z, const CeedScalar *__restrict__ cheb_dz,
                                                CeedScalar *__restrict__ s_C) {
-  if (USE_WARP_REDUCE) {
-    const CeedInt lane_id = (data.t_id_x + data.t_id_y * blockDim.x) & (warpSize - 1);
+  if (WARP_REDUCE_SIZE > 0) {
+    const CeedInt lane_id = (data.t_id_x + data.t_id_y * blockDim.x) & ((WARP_REDUCE_SIZE > 0 ? WARP_REDUCE_SIZE : 1) - 1);
 
     for (CeedInt comp = 0; comp < NUM_COMP; comp++) {
       CeedScalar      *s_c_comp = s_C + comp * Q_1D * Q_1D * Q_1D;
@@ -512,7 +515,7 @@ inline __device__ void GradTransposeAtPoints3d(SharedData_Hip &data, const bool 
           const CeedScalar dyz_uy = valid_point ? (cheb_dy[i] * z_uy + cheb_y[i] * dz_uz) : (CeedScalar)0.0;
 
           for (CeedInt j = 0; j < Q_1D; j++) {
-            const CeedScalar val = WarpReduceSumAtPoints(valid_point ? (cheb_dx[j] * yz_ux + cheb_x[j] * dyz_uy) : (CeedScalar)0.0);
+            const CeedScalar val = WarpReduceSumAtPoints<WARP_REDUCE_SIZE>(valid_point ? (cheb_dx[j] * yz_ux + cheb_x[j] * dyz_uy) : (CeedScalar)0.0);
 
             WarpStoreChebAtPoints<SINGLE_WARP_ELEM>(lane_id, &s_c_comp[j + (i + k * Q_1D) * Q_1D], val);
           }

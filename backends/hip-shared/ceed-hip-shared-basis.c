@@ -442,14 +442,16 @@ static int CeedBasisApplyAtPointsCore_Hip_shared(CeedBasis basis, bool apply_add
     const CeedInt warp_size         = hip_data->device_prop.warpSize > 0 ? hip_data->device_prop.warpSize : 64;
     const CeedInt elem_threads      = data->point_block_x * data->point_block_y;
     const CeedInt max_block_threads = elem_threads * data->point_elems_per_block;
-    const CeedInt use_warp_reduce =
-        (elem_threads >= warp_size && (elem_threads % warp_size) == 0 && ((dim == 1 && Q_1d <= 16) || (dim >= 2 && Q_1d <= 4))) ? 1 : 0;
-    const CeedInt single_warp_elem = (elem_threads == warp_size) ? 1 : 0;
+    const bool    is_subwarp_pow2   = (elem_threads > 0) && (elem_threads <= warp_size) && ((elem_threads & (elem_threads - 1)) == 0);
+    const bool    is_warp_mult      = (elem_threads >= warp_size) && ((elem_threads % warp_size) == 0);
+    const bool    q_ok              = (dim == 1 && Q_1d <= 16) || (dim >= 2 && Q_1d <= 4);
+    const CeedInt warp_reduce_size  = ((is_subwarp_pow2 || is_warp_mult) && q_ok) ? CeedIntMin(elem_threads, warp_size) : 0;
+    const CeedInt single_warp_elem  = (elem_threads <= warp_size) ? 1 : 0;
 
     CeedCallBackend(CeedCompile_Hip(ceed, basis_kernel_source, "CeedBasis_H1_Tensor_AtPoints_Hip_Shared", &data->moduleAtPoints, 11, "BASIS_Q_1D",
                                     Q_1d, "BASIS_P_1D", P_1d, "BASIS_T_1D", data->point_thread_1d, "BASIS_DIM", dim, "BASIS_NUM_COMP", num_comp,
                                     "BASIS_NUM_NODES", CeedIntPow(P_1d, dim), "BASIS_NUM_QPTS", CeedIntPow(Q_1d, dim), "BASIS_NUM_PTS",
-                                    max_num_points, "BASIS_MAX_THREADS_PER_BLOCK", max_block_threads, "BASIS_USE_WARP_REDUCE", use_warp_reduce,
+                                    max_num_points, "BASIS_MAX_THREADS_PER_BLOCK", max_block_threads, "BASIS_WARP_REDUCE_SIZE", warp_reduce_size,
                                     "BASIS_SINGLE_WARP_ELEM", single_warp_elem));
     CeedCallBackend(CeedGetKernel_Hip(ceed, data->moduleAtPoints, "InterpAtPoints", &data->InterpAtPoints));
     CeedCallBackend(CeedGetKernel_Hip(ceed, data->moduleAtPoints, "InterpTransposeAtPoints", &data->InterpTransposeAtPoints));

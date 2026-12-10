@@ -684,9 +684,9 @@ static int CeedOperatorComputeAtPointsThreadBlock_Hip_gen(Ceed ceed, CeedInt dim
 // Basis
 //------------------------------------------------------------------------------
 static int CeedOperatorBuildKernelBasis_Hip_gen(std::ostringstream &code, CeedOperator_Hip_gen *data, Tab &tab, CeedInt i,
-                                                const CeedInt field_cheb_in_buffer[], const CeedInt cheb_in_offset[],
-                                                CeedOperatorField op_field, CeedQFunctionField qf_field, CeedInt max_dim, CeedInt Q_1d, bool is_input,
-                                                bool is_all_tensor, bool is_at_points, bool use_3d_slices) {
+                                                const CeedInt field_cheb_in_buffer[], const CeedInt cheb_in_offset[], CeedOperatorField op_field,
+                                                CeedQFunctionField qf_field, CeedInt max_dim, CeedInt Q_1d, bool is_input, bool is_all_tensor,
+                                                bool is_at_points, bool use_3d_slices) {
   bool      is_tensor = true, is_collocated = true;
   CeedBasis basis;
   CeedCallBackend(CeedOperatorFieldGetBasis(op_field, &basis));
@@ -979,7 +979,7 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
         if (mode == CEED_EVAL_GRAD) has_out_grad = true;
       }
       code << tab << "__syncthreads();\n";
-      code << "#if defined(OP_USE_WARP_REDUCE) && OP_USE_WARP_REDUCE\n";
+      code << "#if defined(OP_WARP_REDUCE_SIZE) && OP_WARP_REDUCE_SIZE\n";
       code << tab << "const CeedInt point_loop_bound = ((points_in_elem + point_block_size - 1) / point_block_size) * point_block_size;\n";
       code << tab << "for (CeedInt i = threadIdx.x + threadIdx.y*blockDim.x; i < point_loop_bound; i += point_block_size) {\n";
       tab.push();
@@ -1371,14 +1371,14 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
         }
         case CEED_EVAL_INTERP:
           code << tab << "InterpTransposeAtPoints" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name
-               << ", OP_USE_WARP_REDUCE, OP_SINGLE_WARP_ELEM>(data, valid_point, r_s" << var_suffix << ", cheb_out_x";
+               << ", OP_WARP_REDUCE_SIZE, OP_SINGLE_WARP_ELEM>(data, valid_point, r_s" << var_suffix << ", cheb_out_x";
           if (max_dim >= 2) code << ", cheb_out_y";
           if (max_dim >= 3) code << ", cheb_out_z";
           code << ", s_c" << var_suffix << ");\n";
           break;
         case CEED_EVAL_GRAD:
           code << tab << "GradTransposeAtPoints" << max_dim << "d<num_comp" << var_suffix << ", " << Q_name
-               << ", OP_USE_WARP_REDUCE, OP_SINGLE_WARP_ELEM>(data, valid_point, r_s" << var_suffix;
+               << ", OP_WARP_REDUCE_SIZE, OP_SINGLE_WARP_ELEM>(data, valid_point, r_s" << var_suffix;
           if (max_dim == 1) {
             code << ", cheb_out_dx";
           } else if (max_dim == 2) {
@@ -2005,9 +2005,8 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
                                                                max_dim, Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
 
     // ---- Basis action
-    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset,
-                                                         op_input_fields[f], qf_input_fields[f], max_dim, Q_1d, true, is_all_tensor, is_at_points,
-                                                         use_3d_slices));
+    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset, op_input_fields[f],
+                                                         qf_input_fields[f], max_dim, Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
   }
 
   // -- Q function
@@ -2025,8 +2024,8 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
     code << tab << "// ---- Output field " << i << ": " << field_name << "\n";
 
     // ---- Basis action
-    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, i, NULL, NULL, op_output_fields[i], qf_output_fields[i], max_dim,
-                                                         Q_1d, false, is_all_tensor, is_at_points, use_3d_slices));
+    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, i, NULL, NULL, op_output_fields[i], qf_output_fields[i], max_dim, Q_1d,
+                                                         false, is_all_tensor, is_at_points, use_3d_slices));
 
     // ---- Restriction
     CeedCallBackend(CeedOperatorBuildKernelRestriction_Hip_gen(code, data, tab, i, NULL, op_output_fields[i], qf_output_fields[i], max_dim, Q_1d,
@@ -2051,7 +2050,7 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
     data->thread_1d           = T_1d;
     data->point_block_x       = (is_at_points && is_all_tensor && use_shared_cheb) ? point_block_x : 0;
     data->point_block_y       = (is_at_points && is_all_tensor && use_shared_cheb) ? point_block_y : 0;
-    CeedInt max_block_threads = 0, use_warp_reduce = 0, single_warp_elem = 0;
+    CeedInt max_block_threads = 0, warp_reduce_size = 0, single_warp_elem = 0;
 
     if (is_at_points && is_all_tensor && use_shared_cheb) {
       Ceed_Hip *hip_data;
@@ -2060,15 +2059,16 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
       const CeedInt elem_threads = point_block_x * point_block_y;
       const CeedInt block_z      = elem_threads < warp_size ? CeedIntMax(warp_size / elem_threads, 1) : 1;
 
-      max_block_threads = elem_threads * block_z;
-      use_warp_reduce   = (elem_threads >= warp_size && (elem_threads % warp_size) == 0 &&
-                           ((max_dim == 1 && Q_1d <= 16) || (max_dim == 2 && Q_1d <= 4) || (max_dim == 3 && Q_1d <= 4)))
-                              ? 1
-                              : 0;
-      single_warp_elem  = (elem_threads == warp_size) ? 1 : 0;
+      max_block_threads          = elem_threads * block_z;
+      const bool is_subwarp_pow2 = (elem_threads > 0) && (elem_threads <= warp_size) && ((elem_threads & (elem_threads - 1)) == 0);
+      const bool is_warp_mult    = (elem_threads >= warp_size) && ((elem_threads % warp_size) == 0);
+      const bool q_ok            = (max_dim == 1 && Q_1d <= 16) || (max_dim >= 2 && Q_1d <= 4);
+
+      warp_reduce_size = ((is_subwarp_pow2 || is_warp_mult) && q_ok) ? CeedIntMin(elem_threads, warp_size) : 0;
+      single_warp_elem = (elem_threads <= warp_size) ? 1 : 0;
     }
     CeedCallBackend(CeedTryCompile_Hip(ceed, code.str().c_str(), operator_name.c_str(), &is_compile_good, &data->module, 4, "OP_T_1D", T_1d,
-                                       "OP_MAX_THREADS_PER_BLOCK", max_block_threads, "OP_USE_WARP_REDUCE", use_warp_reduce, "OP_SINGLE_WARP_ELEM",
+                                       "OP_MAX_THREADS_PER_BLOCK", max_block_threads, "OP_WARP_REDUCE_SIZE", warp_reduce_size, "OP_SINGLE_WARP_ELEM",
                                        single_warp_elem));
     if (is_compile_good) {
       *is_good_build = true;
@@ -2491,9 +2491,8 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
                                                                  max_dim, Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
 
       // ---- Basis action
-      CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset,
-                                                           op_input_fields[f], qf_input_fields[f], max_dim, Q_1d, true, is_all_tensor, is_at_points,
-                                                           use_3d_slices));
+      CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset, op_input_fields[f],
+                                                           qf_input_fields[f], max_dim, Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
     }
   }
 
@@ -2528,9 +2527,8 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
     code << tab << "// ---- Input field " << f << ": " << field_name << "\n";
 
     // ---- Basis action
-    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset,
-                                                         op_input_fields[f], qf_input_fields[f], max_dim, Q_1d, true, is_all_tensor, is_at_points,
-                                                         use_3d_slices));
+    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, field_cheb_in_buffer, cheb_in_offset, op_input_fields[f],
+                                                         qf_input_fields[f], max_dim, Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
   }
 
   // -- Q function
@@ -2558,8 +2556,8 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
     code << tab << "// ---- Output field " << i << ": " << field_name << "\n";
 
     // ---- Basis action
-    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, i, NULL, NULL, op_output_fields[i], qf_output_fields[i], max_dim,
-                                                         Q_1d, false, is_all_tensor, is_at_points, use_3d_slices));
+    CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, i, NULL, NULL, op_output_fields[i], qf_output_fields[i], max_dim, Q_1d,
+                                                         false, is_all_tensor, is_at_points, use_3d_slices));
 
     // ---- Restriction
     if (is_full) {
@@ -2661,7 +2659,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
     data->thread_1d           = T_1d;
     data->point_block_x       = (is_at_points && is_all_tensor && use_shared_cheb) ? point_block_x : 0;
     data->point_block_y       = (is_at_points && is_all_tensor && use_shared_cheb) ? point_block_y : 0;
-    CeedInt max_block_threads = 0, use_warp_reduce = 0, single_warp_elem = 0;
+    CeedInt max_block_threads = 0, warp_reduce_size = 0, single_warp_elem = 0;
 
     if (is_at_points && is_all_tensor && use_shared_cheb) {
       Ceed_Hip *hip_data;
@@ -2670,16 +2668,17 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
       const CeedInt elem_threads = point_block_x * point_block_y;
       const CeedInt block_z      = elem_threads < warp_size ? CeedIntMax(warp_size / elem_threads, 1) : 1;
 
-      max_block_threads = elem_threads * block_z;
-      use_warp_reduce   = (elem_threads >= warp_size && (elem_threads % warp_size) == 0 &&
-                           ((max_dim == 1 && Q_1d <= 16) || (max_dim == 2 && Q_1d <= 4) || (max_dim == 3 && Q_1d <= 4)))
-                              ? 1
-                              : 0;
-      single_warp_elem  = (elem_threads == warp_size) ? 1 : 0;
+      max_block_threads          = elem_threads * block_z;
+      const bool is_subwarp_pow2 = (elem_threads > 0) && (elem_threads <= warp_size) && ((elem_threads & (elem_threads - 1)) == 0);
+      const bool is_warp_mult    = (elem_threads >= warp_size) && ((elem_threads % warp_size) == 0);
+      const bool q_ok            = (max_dim == 1 && Q_1d <= 16) || (max_dim >= 2 && Q_1d <= 4);
+
+      warp_reduce_size = ((is_subwarp_pow2 || is_warp_mult) && q_ok) ? CeedIntMin(elem_threads, warp_size) : 0;
+      single_warp_elem = (elem_threads <= warp_size) ? 1 : 0;
     }
     CeedCallBackend(CeedTryCompile_Hip(ceed, code.str().c_str(), operator_name.c_str(), &is_compile_good,
                                        is_full ? &data->module_assemble_full : &data->module_assemble_diagonal, 4, "OP_T_1D", T_1d,
-                                       "OP_MAX_THREADS_PER_BLOCK", max_block_threads, "OP_USE_WARP_REDUCE", use_warp_reduce, "OP_SINGLE_WARP_ELEM",
+                                       "OP_MAX_THREADS_PER_BLOCK", max_block_threads, "OP_WARP_REDUCE_SIZE", warp_reduce_size, "OP_SINGLE_WARP_ELEM",
                                        single_warp_elem));
     if (is_compile_good) {
       *is_good_build = true;
@@ -3167,8 +3166,8 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
                                                                  max_dim, Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
 
       // ---- Basis action
-      CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, NULL, NULL, op_input_fields[f], qf_input_fields[f], max_dim,
-                                                           Q_1d, true, is_all_tensor, is_at_points, use_3d_slices));
+      CeedCallBackend(CeedOperatorBuildKernelBasis_Hip_gen(code, data, tab, f, NULL, NULL, op_input_fields[f], qf_input_fields[f], max_dim, Q_1d,
+                                                           true, is_all_tensor, is_at_points, use_3d_slices));
     }
   }
   code << tab << "const CeedInt field_sizes_in[" << num_active_in << "] = {";
