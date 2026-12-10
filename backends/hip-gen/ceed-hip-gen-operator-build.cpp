@@ -630,7 +630,7 @@ static int CeedOperatorComputeAtPointsThreadBlock_Hip_gen(Ceed ceed, CeedInt dim
   // Prefer 1 wavefront (e.g. 8x8 = 64 on AMD) up to 512 points to keep data.slice small
   // and enable lock-free single-wavefront reductions in the transpose basis action.
   CeedInt target_threads = warp_size;
-  if (max_num_points <= 16) {
+  if (max_num_points <= warp_size / 2) {
     target_threads = 16;
   } else if (max_num_points <= 512) {
     target_threads = warp_size;
@@ -1727,7 +1727,7 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
   code << tab << "// -----------------------------------------------------------------------------\n";
   if (is_at_points) {
     code << "#if defined(OP_MAX_THREADS_PER_BLOCK) && (OP_MAX_THREADS_PER_BLOCK > 0)\n";
-    code << tab << "extern \"C\" __global__ __launch_bounds__(OP_MAX_THREADS_PER_BLOCK) void " << operator_name
+    code << tab << "extern \"C\" __global__ __launch_bounds__(OP_MAX_THREADS_PER_BLOCK, 2) void " << operator_name
          << "(CeedInt num_elem, void* ctx, FieldsInt_Hip indices, Fields_Hip fields, Fields_Hip B, Fields_Hip G, CeedScalar* W, Points_Hip points) "
             "{\n";
     code << "#else\n";
@@ -2112,7 +2112,7 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
 
       max_block_threads = elem_threads * block_z;
       use_warp_reduce   = (elem_threads >= warp_size && (elem_threads % warp_size) == 0 &&
-                           ((max_dim == 1 && Q_1d <= 16) || (max_dim == 2 && Q_1d <= 4) || (max_dim == 3 && Q_1d <= 2)))
+                           ((max_dim == 1 && Q_1d <= 16) || (max_dim == 2 && Q_1d <= 4) || (max_dim == 3 && Q_1d <= 4)))
                               ? 1
                               : 0;
       single_warp_elem  = (elem_threads == warp_size) ? 1 : 0;
@@ -2220,7 +2220,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
   code << tab << "// -----------------------------------------------------------------------------\n";
   if (is_at_points) {
     code << "#if defined(OP_MAX_THREADS_PER_BLOCK) && (OP_MAX_THREADS_PER_BLOCK > 0)\n";
-    code << tab << "extern \"C\" __global__ __launch_bounds__(OP_MAX_THREADS_PER_BLOCK) void " << operator_name
+    code << tab << "extern \"C\" __global__ __launch_bounds__(OP_MAX_THREADS_PER_BLOCK, 2) void " << operator_name
          << "(CeedInt num_elem, void* ctx, FieldsInt_Hip indices, Fields_Hip fields, Fields_Hip B, Fields_Hip G, CeedScalar *W, Points_Hip "
             "points, CeedScalar *__restrict__ values_array) {\n";
     code << "#else\n";
@@ -2713,7 +2713,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
 
       max_block_threads = elem_threads * block_z;
       use_warp_reduce   = (elem_threads >= warp_size && (elem_threads % warp_size) == 0 &&
-                           ((max_dim == 1 && Q_1d <= 16) || (max_dim == 2 && Q_1d <= 4) || (max_dim == 3 && Q_1d <= 2)))
+                           ((max_dim == 1 && Q_1d <= 16) || (max_dim == 2 && Q_1d <= 4) || (max_dim == 3 && Q_1d <= 4)))
                               ? 1
                               : 0;
       single_warp_elem  = (elem_threads == warp_size) ? 1 : 0;
