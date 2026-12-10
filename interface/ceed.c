@@ -136,7 +136,9 @@ int CeedRegisterImpl(const char *prefix, int (*init)(const char *, Ceed), unsign
       backends[num_backends].priority                          = priority;
       num_backends++;
     } else {
+      // LCOV_EXCL_START
       ierr = 1;
+      // LCOV_EXCL_STOP
     }
   }
   CeedCheck(ierr == 0, NULL, CEED_ERROR_MAJOR, "Too many backends");

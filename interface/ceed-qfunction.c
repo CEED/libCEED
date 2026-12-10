@@ -79,7 +79,9 @@ int CeedQFunctionRegister(const char *name, const char *source, CeedInt vec_leng
       gallery_qfunctions[num_qfunctions].init                              = init;
       num_qfunctions++;
     } else {
+      // LCOV_EXCL_START
       ierr = 1;
+      // LCOV_EXCL_STOP
     }
   }
   CeedCheck(ierr == 0, NULL, CEED_ERROR_MAJOR, "Too many gallery CeedQFunctions");
