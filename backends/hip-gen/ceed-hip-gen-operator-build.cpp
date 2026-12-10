@@ -739,11 +739,11 @@ static int CeedOperatorBuildKernelBasis_Hip_gen(std::ostringstream &code, CeedOp
 // QFunction
 //------------------------------------------------------------------------------
 static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, CeedOperator_Hip_gen *data, Tab &tab, CeedInt max_dim,
-                                                    CeedInt max_num_points, CeedInt num_input_fields, CeedOperatorField *op_input_fields,
-                                                    CeedQFunctionField *qf_input_fields, CeedInt num_output_fields,
-                                                    CeedOperatorField *op_output_fields, CeedQFunctionField *qf_output_fields,
-                                                    std::string qfunction_name, CeedInt Q_1d, bool is_all_tensor, bool is_at_points,
-                                                    bool use_3d_slices, bool is_assemble) {
+                                                    CeedInt max_num_points, CeedInt num_input_fields, const CeedInt *input_field_order,
+                                                    CeedOperatorField *op_input_fields, CeedQFunctionField *qf_input_fields,
+                                                    CeedInt num_output_fields, const CeedInt *output_field_order, CeedOperatorField *op_output_fields,
+                                                    CeedQFunctionField *qf_output_fields, std::string qfunction_name, CeedInt Q_1d,
+                                                    bool is_all_tensor, bool is_at_points, bool use_3d_slices, bool is_assemble) {
   std::string         Q_name    = is_all_tensor ? "Q_1d" : "Q";
   CeedEvalMode        eval_mode = CEED_EVAL_NONE;
   CeedElemRestriction elem_rstr;
@@ -819,20 +819,21 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
 
     code << tab << "// -- Input fields\n";
     for (CeedInt i = 0; i < num_input_fields; i++) {
-      const char *field_name;
-      std::string var_suffix = "_in_" + std::to_string(i);
-      std::string P_name     = "P_1d" + var_suffix;
+      const char   *field_name;
+      const CeedInt f          = input_field_order[i];
+      std::string   var_suffix = "_in_" + std::to_string(f);
+      std::string   P_name     = "P_1d" + var_suffix;
 
-      CeedCallBackend(CeedOperatorFieldGetName(op_input_fields[i], &field_name));
-      code << tab << "// ---- Input field " << i << ": " << field_name << "\n";
-      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_input_fields[i], &eval_mode));
+      CeedCallBackend(CeedOperatorFieldGetName(op_input_fields[f], &field_name));
+      code << tab << "// ---- Input field " << f << ": " << field_name << "\n";
+      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_input_fields[f], &eval_mode));
       // Basis action
       code << tab << "// EvalMode: " << CeedEvalModes[eval_mode] << "\n";
       switch (eval_mode) {
         case CEED_EVAL_NONE:
           code << tab << "CeedScalar r_s" << var_suffix << "[num_comp" << var_suffix << "];\n";
           code << tab << "ReadPoint<num_comp" << var_suffix << ", comp_stride" << var_suffix
-               << ", max_num_points>(data, elem, p, max_num_points, indices.inputs[" << i << "], d" << var_suffix << ", r_s" << var_suffix << ");\n";
+               << ", max_num_points>(data, elem, p, max_num_points, indices.inputs[" << f << "], d" << var_suffix << ", r_s" << var_suffix << ");\n";
           break;
         case CEED_EVAL_INTERP:
           code << tab << "CeedScalar r_s" << var_suffix << "[num_comp" << var_suffix << "];\n";
@@ -894,12 +895,13 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
     tab.push();
     code << tab << "// -- Input fields\n";
     for (CeedInt i = 0; i < num_input_fields; i++) {
-      const char *field_name;
-      std::string var_suffix = "_in_" + std::to_string(i);
+      const char   *field_name;
+      const CeedInt f          = input_field_order[i];
+      std::string   var_suffix = "_in_" + std::to_string(f);
 
-      CeedCallBackend(CeedOperatorFieldGetName(op_input_fields[i], &field_name));
-      code << tab << "// ---- Input field " << i << ": " << field_name << "\n";
-      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_input_fields[i], &eval_mode));
+      CeedCallBackend(CeedOperatorFieldGetName(op_input_fields[f], &field_name));
+      code << tab << "// ---- Input field " << f << ": " << field_name << "\n";
+      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_input_fields[f], &eval_mode));
       // Basis action
       code << tab << "// EvalMode: " << CeedEvalModes[eval_mode] << "\n";
       switch (eval_mode) {
@@ -908,7 +910,7 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
 
           code << tab << "CeedScalar r_s" << var_suffix << "[num_comp" << var_suffix << "];\n";
 
-          CeedCallBackend(CeedOperatorFieldGetElemRestriction(op_input_fields[i], &elem_rstr));
+          CeedCallBackend(CeedOperatorFieldGetElemRestriction(op_input_fields[f], &elem_rstr));
           CeedCallBackend(CeedElemRestrictionIsStrided(elem_rstr, &is_strided));
           if (is_strided) {
             bool    has_backend_strides;
@@ -936,9 +938,9 @@ static int CeedOperatorBuildKernelQFunction_Hip_gen(std::ostringstream &code, Ce
             CeedCallBackend(CeedElemRestrictionGetCompStride(elem_rstr, &comp_stride));
             code << tab << "const CeedInt comp_stride" << var_suffix << " = " << comp_stride << ";\n";
             CeedCallBackend(CeedElemRestrictionGetData(elem_rstr, &rstr_data));
-            data->indices.inputs[i] = (CeedInt *)rstr_data->d_offsets;
+            data->indices.inputs[f] = (CeedInt *)rstr_data->d_offsets;
             code << tab << "ReadEVecSliceStandard3d<num_comp" << var_suffix << ", comp_stride" << var_suffix << ", " << Q_name << ">(data, l_size"
-                 << var_suffix << ", elem, q, indices.inputs[" << i << "], d" << var_suffix << ", r_s" << var_suffix << ");\n";
+                 << var_suffix << ", elem, q, indices.inputs[" << f << "], d" << var_suffix << ", r_s" << var_suffix << ");\n";
           }
           CeedCallBackend(CeedElemRestrictionDestroy(&elem_rstr));
           break;
@@ -1582,6 +1584,17 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
     CeedInt curr_index = 0;
 
     for (CeedInt i = 0; i < num_input_fields; i++) is_ordered[i] = false;
+    // Always do direct global reads (CEED_EVAL_NONE) first to avoid syncing between reads
+    for (CeedInt i = 0; i < num_input_fields; i++) {
+      CeedEvalMode eval_mode;
+
+      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_input_fields[i], &eval_mode));
+      if (eval_mode == CEED_EVAL_NONE) {
+        field_rstr_in_buffer[i]         = i;
+        is_ordered[i]                   = true;
+        input_field_order[curr_index++] = i;
+      }
+    }
     for (CeedInt i = 0; i < num_input_fields; i++) {
       CeedVector          vec_i;
       CeedElemRestriction rstr_i;
@@ -1614,6 +1627,27 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
     }
   }
 
+  CeedInt output_field_order[CEED_FIELD_MAX] = {-1};
+  {
+    bool    is_ordered[CEED_FIELD_MAX] = {false};
+    CeedInt curr_index                 = 0;
+
+    for (CeedInt i = 0; i < num_output_fields; i++) {
+      CeedEvalMode eval_mode;
+
+      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_output_fields[i], &eval_mode));
+      if (eval_mode == CEED_EVAL_NONE) {
+        is_ordered[i]                    = true;
+        output_field_order[curr_index++] = i;
+      }
+    }
+    for (CeedInt i = 0; i < num_output_fields; i++) {
+      if (is_ordered[i]) continue;
+      is_ordered[i]                    = true;
+      output_field_order[curr_index++] = i;
+    }
+  }
+
   // -- Input restriction and basis
   code << "\n" << tab << "// -- Input field restrictions and basis actions\n";
   for (CeedInt i = 0; i < num_input_fields; i++) {
@@ -1633,9 +1667,10 @@ extern "C" int CeedOperatorBuildKernel_Hip_gen(CeedOperator op, bool *is_good_bu
   }
 
   // -- Q function
-  CeedCallBackend(CeedOperatorBuildKernelQFunction_Hip_gen(code, data, tab, max_dim, max_num_points, num_input_fields, op_input_fields,
-                                                           qf_input_fields, num_output_fields, op_output_fields, qf_output_fields, qfunction_name,
-                                                           Q_1d, is_all_tensor, is_at_points, use_3d_slices, false));
+  CeedCallBackend(CeedOperatorBuildKernelQFunction_Hip_gen(code, data, tab, max_dim, max_num_points, num_input_fields, input_field_order,
+                                                           op_input_fields, qf_input_fields, num_output_fields, output_field_order, op_output_fields,
+                                                           qf_output_fields, qfunction_name, Q_1d, is_all_tensor, is_at_points, use_3d_slices,
+                                                           false));
 
   // -- Output basis and restriction
   code << "\n" << tab << "// -- Output field basis action and restrictions\n";
@@ -1942,6 +1977,17 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
     CeedInt curr_index = 0;
 
     for (CeedInt i = 0; i < num_input_fields; i++) is_ordered[i] = false;
+    // Always do direct global reads (CEED_EVAL_NONE) first to avoid syncing between reads
+    for (CeedInt i = 0; i < num_input_fields; i++) {
+      CeedEvalMode eval_mode;
+
+      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_input_fields[i], &eval_mode));
+      if (eval_mode == CEED_EVAL_NONE) {
+        field_rstr_in_buffer[i]         = i;
+        is_ordered[i]                   = true;
+        input_field_order[curr_index++] = i;
+      }
+    }
     for (CeedInt i = 0; i < num_input_fields; i++) {
       CeedVector          vec_i;
       CeedElemRestriction rstr_i;
@@ -1971,6 +2017,27 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
       }
       CeedCallBackend(CeedVectorDestroy(&vec_i));
       CeedCallBackend(CeedElemRestrictionDestroy(&rstr_i));
+    }
+  }
+
+  CeedInt output_field_order[CEED_FIELD_MAX] = {-1};
+  {
+    bool    is_ordered[CEED_FIELD_MAX] = {false};
+    CeedInt curr_index                 = 0;
+
+    for (CeedInt i = 0; i < num_output_fields; i++) {
+      CeedEvalMode eval_mode;
+
+      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_output_fields[i], &eval_mode));
+      if (eval_mode == CEED_EVAL_NONE) {
+        is_ordered[i]                    = true;
+        output_field_order[curr_index++] = i;
+      }
+    }
+    for (CeedInt i = 0; i < num_output_fields; i++) {
+      if (is_ordered[i]) continue;
+      is_ordered[i]                    = true;
+      output_field_order[curr_index++] = i;
     }
   }
 
@@ -2052,9 +2119,9 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Hip_gen(CeedOperator op, bool
   }
 
   // -- Q function
-  CeedCallBackend(CeedOperatorBuildKernelQFunction_Hip_gen(code, data, tab, max_dim, max_num_points, num_input_fields, op_input_fields,
-                                                           qf_input_fields, num_output_fields, op_output_fields, qf_output_fields, qfunction_name,
-                                                           Q_1d, is_all_tensor, is_at_points, use_3d_slices, true));
+  CeedCallBackend(CeedOperatorBuildKernelQFunction_Hip_gen(code, data, tab, max_dim, max_num_points, num_input_fields, input_field_order,
+                                                           op_input_fields, qf_input_fields, num_output_fields, output_field_order, op_output_fields,
+                                                           qf_output_fields, qfunction_name, Q_1d, is_all_tensor, is_at_points, use_3d_slices, true));
 
   // -- Output basis and restriction
   code << "\n" << tab << "// -- Output field basis action and restrictions\n";
@@ -2555,6 +2622,17 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
     CeedInt curr_index = 0;
 
     for (CeedInt i = 0; i < num_input_fields; i++) is_ordered[i] = false;
+    // Always do direct global reads (CEED_EVAL_NONE) first to avoid syncing between reads
+    for (CeedInt i = 0; i < num_input_fields; i++) {
+      CeedEvalMode eval_mode;
+
+      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_input_fields[i], &eval_mode));
+      if (eval_mode == CEED_EVAL_NONE) {
+        field_rstr_in_buffer[i]         = i;
+        is_ordered[i]                   = true;
+        input_field_order[curr_index++] = i;
+      }
+    }
     for (CeedInt i = 0; i < num_input_fields; i++) {
       CeedVector          vec_i;
       CeedElemRestriction rstr_i;
@@ -2584,6 +2662,27 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
       }
       CeedCallBackend(CeedVectorDestroy(&vec_i));
       CeedCallBackend(CeedElemRestrictionDestroy(&rstr_i));
+    }
+  }
+
+  CeedInt output_field_order[CEED_FIELD_MAX] = {-1};
+  {
+    bool    is_ordered[CEED_FIELD_MAX] = {false};
+    CeedInt curr_index                 = 0;
+
+    for (CeedInt i = 0; i < num_output_fields; i++) {
+      CeedEvalMode eval_mode;
+
+      CeedCallBackend(CeedQFunctionFieldGetEvalMode(qf_output_fields[i], &eval_mode));
+      if (eval_mode == CEED_EVAL_NONE) {
+        is_ordered[i]                    = true;
+        output_field_order[curr_index++] = i;
+      }
+    }
+    for (CeedInt i = 0; i < num_output_fields; i++) {
+      if (is_ordered[i]) continue;
+      is_ordered[i]                    = true;
+      output_field_order[curr_index++] = i;
     }
   }
 
@@ -2696,9 +2795,9 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Hip_gen(CeedOperat
   }
 
   // -- Q function
-  CeedCallBackend(CeedOperatorBuildKernelQFunction_Hip_gen(code, data, tab, max_dim, max_num_points, num_input_fields, op_input_fields,
-                                                           qf_input_fields, num_output_fields, op_output_fields, qf_output_fields, qfunction_name,
-                                                           Q_1d, is_all_tensor, is_at_points, use_3d_slices, true));
+  CeedCallBackend(CeedOperatorBuildKernelQFunction_Hip_gen(code, data, tab, max_dim, max_num_points, num_input_fields, input_field_order,
+                                                           op_input_fields, qf_input_fields, num_output_fields, output_field_order, op_output_fields,
+                                                           qf_output_fields, qfunction_name, Q_1d, is_all_tensor, is_at_points, use_3d_slices, true));
 
   // -- Output basis and restriction
   code << "\n" << tab << "// -- Output field basis action and restrictions\n";
