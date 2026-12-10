@@ -44,6 +44,17 @@ static int BlockGridCalculate_Hip_gen(const CeedInt dim, const CeedInt num_elem,
   return CEED_ERROR_SUCCESS;
 }
 
+static int BlockGridCalculateAtPoints_Hip_gen(const CeedOperator_Hip_gen *data, const Ceed_Hip *hip_data, CeedInt *block_sizes) {
+  const CeedInt threads_per_elem = data->point_block_x * data->point_block_y;
+  const CeedInt warp_size        = hip_data->device_prop.warpSize > 0 ? hip_data->device_prop.warpSize : 64;
+
+  block_sizes[0] = data->point_block_x;
+  block_sizes[1] = data->point_block_y;
+  // Pack multiple elements per block only when a single element does not fill a wavefront
+  block_sizes[2] = threads_per_elem < warp_size ? CeedIntMax(warp_size / threads_per_elem, 1) : 1;
+  return CEED_ERROR_SUCCESS;
+}
+
 //------------------------------------------------------------------------------
 // Destroy operator
 //------------------------------------------------------------------------------
@@ -191,7 +202,11 @@ static int CeedOperatorApplyAddCore_Hip_gen(CeedOperator op, hipStream_t stream,
   CeedInt block_sizes[3] = {data->thread_1d, ((!is_tensor || data->dim == 1) ? 1 : data->thread_1d), -1};
 
   if (is_tensor) {
-    CeedCallBackend(BlockGridCalculate_Hip_gen(data->dim, num_elem, data->max_P_1d, data->Q_1d, block_sizes));
+    if (is_at_points && data->point_block_x > 0) {
+      CeedCallBackend(BlockGridCalculateAtPoints_Hip_gen(data, hip_data, block_sizes));
+    } else {
+      CeedCallBackend(BlockGridCalculate_Hip_gen(data->dim, num_elem, data->max_P_1d, data->Q_1d, block_sizes));
+    }
     grid = num_elem / block_sizes[2] + ((num_elem / block_sizes[2] * block_sizes[2] < num_elem) ? 1 : 0);
   } else {
     CeedInt elems_per_block = CeedIntMin(hip_data->device_prop.maxThreadsDim[2], CeedIntMax(max_threads_per_block / data->thread_1d, 1));
@@ -199,11 +214,12 @@ static int CeedOperatorApplyAddCore_Hip_gen(CeedOperator op, hipStream_t stream,
     grid           = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
     block_sizes[2] = elems_per_block;
   }
-  const CeedInt per_elem_shared_bytes = (block_sizes[0] * block_sizes[1] + data->shared_mem_per_elem) * sizeof(CeedScalar);
+  const CeedInt slice_per_elem        = (is_tensor && data->dim > 1) ? (data->thread_1d * data->thread_1d) : data->thread_1d;
+  const CeedInt per_elem_shared_bytes = (slice_per_elem + data->shared_mem_per_elem) * sizeof(CeedScalar);
   const CeedInt max_shared_bytes      = hip_data->device_prop.sharedMemPerBlock > 4096 ? hip_data->device_prop.sharedMemPerBlock - 4096
                                                                                        : hip_data->device_prop.sharedMemPerBlock;
 
-  if (data->shared_mem_per_elem > 0 && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
+  if ((data->shared_mem_per_elem > 0 || data->point_block_x > 0) && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
     block_sizes[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
     grid           = num_elem / block_sizes[2] + ((num_elem / block_sizes[2] * block_sizes[2] < num_elem) ? 1 : 0);
   }
@@ -647,13 +663,18 @@ static int CeedOperatorLinearAssembleAddDiagonalAtPoints_Hip_gen(CeedOperator op
     void *opargs[] = {(void *)&num_elem, &qf_data->d_c, &data->indices, &data->fields, &data->B, &data->G, &data->W, &data->points, &assembled_array};
     CeedInt block_sizes[3] = {data->thread_1d, (data->dim == 1 ? 1 : data->thread_1d), -1};
 
-    CeedCallBackend(BlockGridCalculate_Hip_gen(data->dim, num_elem, data->max_P_1d, data->Q_1d, block_sizes));
+    if (data->point_block_x > 0) {
+      CeedCallBackend(BlockGridCalculateAtPoints_Hip_gen(data, hip_data, block_sizes));
+    } else {
+      CeedCallBackend(BlockGridCalculate_Hip_gen(data->dim, num_elem, data->max_P_1d, data->Q_1d, block_sizes));
+    }
 
-    const CeedInt per_elem_shared_bytes = (block_sizes[0] * block_sizes[1] + data->shared_mem_per_elem) * sizeof(CeedScalar);
+    const CeedInt slice_per_elem        = data->dim > 1 ? (data->thread_1d * data->thread_1d) : data->thread_1d;
+    const CeedInt per_elem_shared_bytes = (slice_per_elem + data->shared_mem_per_elem) * sizeof(CeedScalar);
     const CeedInt max_shared_bytes      = hip_data->device_prop.sharedMemPerBlock > 4096 ? hip_data->device_prop.sharedMemPerBlock - 4096
                                                                                          : hip_data->device_prop.sharedMemPerBlock;
 
-    if (data->shared_mem_per_elem > 0 && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
+    if ((data->shared_mem_per_elem > 0 || data->point_block_x > 0) && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
       block_sizes[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
     }
     CeedInt grid       = num_elem / block_sizes[2] + ((num_elem / block_sizes[2] * block_sizes[2] < num_elem) ? 1 : 0);
@@ -824,13 +845,18 @@ static int CeedOperatorAssembleSingleAtPoints_Hip_gen(CeedOperator op, CeedInt o
                               &data->G,          &data->W,      &data->points,  &assembled_offset_array};
     CeedInt block_sizes[3] = {data->thread_1d, (data->dim == 1 ? 1 : data->thread_1d), -1};
 
-    CeedCallBackend(BlockGridCalculate_Hip_gen(data->dim, num_elem, data->max_P_1d, data->Q_1d, block_sizes));
+    if (data->point_block_x > 0) {
+      CeedCallBackend(BlockGridCalculateAtPoints_Hip_gen(data, Hip_data, block_sizes));
+    } else {
+      CeedCallBackend(BlockGridCalculate_Hip_gen(data->dim, num_elem, data->max_P_1d, data->Q_1d, block_sizes));
+    }
 
-    const CeedInt per_elem_shared_bytes = (block_sizes[0] * block_sizes[1] + data->shared_mem_per_elem) * sizeof(CeedScalar);
+    const CeedInt slice_per_elem        = data->dim > 1 ? (data->thread_1d * data->thread_1d) : data->thread_1d;
+    const CeedInt per_elem_shared_bytes = (slice_per_elem + data->shared_mem_per_elem) * sizeof(CeedScalar);
     const CeedInt max_shared_bytes      = Hip_data->device_prop.sharedMemPerBlock > 4096 ? Hip_data->device_prop.sharedMemPerBlock - 4096
                                                                                          : Hip_data->device_prop.sharedMemPerBlock;
 
-    if (data->shared_mem_per_elem > 0 && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
+    if ((data->shared_mem_per_elem > 0 || data->point_block_x > 0) && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
       block_sizes[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
     }
     CeedInt grid       = num_elem / block_sizes[2] + ((num_elem / block_sizes[2] * block_sizes[2] < num_elem) ? 1 : 0);
