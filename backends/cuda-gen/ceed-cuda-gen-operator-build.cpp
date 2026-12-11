@@ -609,6 +609,8 @@ static int CeedOperatorComputeAtPointsSharedCheb_Cuda_gen(CeedInt num_input_fiel
       *cheb_shared_stride += num_comp * q_pow;
     }
   }
+  // Avoid 128-byte (32-bank) stride collisions between elements packed in blockDim.z > 1
+  if (*cheb_shared_stride > 0 && (*cheb_shared_stride % 16) == 0) *cheb_shared_stride += 1;
   *use_shared_cheb = (*cheb_shared_stride <= max_cheb_shared_scalars);
   if (!(*use_shared_cheb)) *cheb_shared_stride = 0;
   return CEED_ERROR_SUCCESS;
@@ -1466,6 +1468,18 @@ static int CeedOperatorBuildKernelQFunction_Cuda_gen(std::ostringstream &code, C
 //------------------------------------------------------------------------------
 // Build single operator kernel
 //------------------------------------------------------------------------------
+// Choose minBlocksPerMultiprocessor for AtPoints __launch_bounds__ based on a target warp count per SM.
+// On 32-thread warps, hardcoding 2 blocks/SM imposes no register cap (65536 / 64 > 255 regs/thread).
+// Clamp against device_prop.maxBlocksPerMultiProcessor (16 on SM 7.5/8.6/8.9, 32 on SM 7.0/8.0/9.0+).
+static CeedInt CeedOperatorAtPointsMinBlocksPerSM_Cuda_gen(const CeedInt max_block_threads, const CeedInt warp_size, const CeedInt max_blocks_per_sm,
+                                                           const CeedInt Q_1d) {
+  const CeedInt target_warps_per_sm = (Q_1d <= 4) ? 20 : 16;
+  const CeedInt warps_per_block     = CeedDivUpInt(max_block_threads, warp_size);
+  const CeedInt max_blocks          = max_blocks_per_sm > 0 ? max_blocks_per_sm : 16;
+
+  return CeedIntMin(CeedIntMax(target_warps_per_sm / warps_per_block, 2), max_blocks);
+}
+
 extern "C" int CeedOperatorBuildKernel_Cuda_gen(CeedOperator op, bool *is_good_build) {
   bool                    is_all_tensor = true, is_all_nontensor = true, is_at_points = false, use_3d_slices = false;
   Ceed                    ceed;
@@ -1684,7 +1698,7 @@ extern "C" int CeedOperatorBuildKernel_Cuda_gen(CeedOperator op, bool *is_good_b
   code << tab << "// -----------------------------------------------------------------------------\n";
   if (is_at_points) {
     code << "#if defined(OP_MAX_THREADS_PER_BLOCK) && (OP_MAX_THREADS_PER_BLOCK > 0)\n";
-    code << tab << "extern \"C\" __global__ __launch_bounds__(OP_MAX_THREADS_PER_BLOCK, 2) void " << operator_name
+    code << tab << "extern \"C\" __global__ __launch_bounds__(OP_MAX_THREADS_PER_BLOCK, OP_MIN_BLOCKS_PER_SM) void " << operator_name
          << "(CeedInt num_elem, void* ctx, FieldsInt_Cuda indices, Fields_Cuda fields, Fields_Cuda B, Fields_Cuda G, CeedScalar *W, Points_Cuda "
             "points) {\n";
     code << "#else\n";
@@ -1731,7 +1745,12 @@ extern "C" int CeedOperatorBuildKernel_Cuda_gen(CeedOperator op, bool *is_good_b
   code << tab << "data.t_id_y = threadIdx.y;\n";
   code << tab << "data.t_id_z = threadIdx.z;\n";
   code << tab << "data.t_id   = threadIdx.x + threadIdx.y*blockDim.x + threadIdx.z*blockDim.y*blockDim.x;\n";
-  code << tab << "data.slice  = slice + data.t_id_z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D") << ";\n";
+  if (is_at_points) {
+    code << tab << "const CeedInt slice_stride = OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D") << " + (blockDim.z > 1 ? 1 : 0);\n";
+    code << tab << "data.slice  = slice + data.t_id_z*slice_stride;\n";
+  } else {
+    code << tab << "data.slice  = slice + data.t_id_z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D") << ";\n";
+  }
 
   // -- Determine input mat reuse
   FieldReuse_Cuda input_matrix_reuse[CEED_FIELD_MAX];
@@ -1995,8 +2014,7 @@ extern "C" int CeedOperatorBuildKernel_Cuda_gen(CeedOperator op, bool *is_good_b
   if (use_shared_cheb) {
     code << tab << "if (blockDim.z == 1 && points.num_per_elem[elem] == 0) continue;\n";
     if (cheb_shared_stride > 0) {
-      code << tab << "CeedScalar *s_cheb_elem = slice + blockDim.z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D")
-           << " + data.t_id_z*" << cheb_shared_stride << ";\n";
+      code << tab << "CeedScalar *s_cheb_elem = slice + blockDim.z*slice_stride + data.t_id_z*" << cheb_shared_stride << ";\n";
     }
   }
 
@@ -2059,7 +2077,7 @@ extern "C" int CeedOperatorBuildKernel_Cuda_gen(CeedOperator op, bool *is_good_b
     data->thread_1d           = T_1d;
     data->point_block_x       = (is_at_points && is_all_tensor && use_shared_cheb) ? point_block_x : 0;
     data->point_block_y       = (is_at_points && is_all_tensor && use_shared_cheb) ? point_block_y : 0;
-    CeedInt max_block_threads = 0, warp_reduce_size = 0, single_warp_elem = 0;
+    CeedInt max_block_threads = 0, min_blocks_per_sm = 2, warp_reduce_size = 0, single_warp_elem = 0;
 
     if (is_at_points && is_all_tensor && use_shared_cheb) {
       Ceed_Cuda *cuda_data;
@@ -2068,7 +2086,9 @@ extern "C" int CeedOperatorBuildKernel_Cuda_gen(CeedOperator op, bool *is_good_b
       const CeedInt elem_threads = point_block_x * point_block_y;
       const CeedInt block_z      = elem_threads < warp_size ? CeedIntMax(warp_size / elem_threads, 1) : 1;
 
-      max_block_threads          = elem_threads * block_z;
+      max_block_threads = elem_threads * block_z;
+      min_blocks_per_sm =
+          CeedOperatorAtPointsMinBlocksPerSM_Cuda_gen(max_block_threads, warp_size, cuda_data->device_prop.maxBlocksPerMultiProcessor, Q_1d);
       const bool is_subwarp_pow2 = (elem_threads > 0) && (elem_threads <= warp_size) && ((elem_threads & (elem_threads - 1)) == 0);
       const bool is_warp_mult    = (elem_threads >= warp_size) && ((elem_threads % warp_size) == 0);
       const bool q_ok            = (max_dim == 1 && Q_1d <= 16) || (max_dim >= 2 && Q_1d <= 4);
@@ -2076,9 +2096,9 @@ extern "C" int CeedOperatorBuildKernel_Cuda_gen(CeedOperator op, bool *is_good_b
       warp_reduce_size = ((is_subwarp_pow2 || is_warp_mult) && q_ok) ? CeedIntMin(elem_threads, warp_size) : 0;
       single_warp_elem = (elem_threads <= warp_size) ? 1 : 0;
     }
-    CeedCallBackend(CeedTryCompile_Cuda(ceed, code.str().c_str(), operator_name.c_str(), &is_compile_good, &data->module, 4, "OP_T_1D", T_1d,
-                                        "OP_MAX_THREADS_PER_BLOCK", max_block_threads, "OP_WARP_REDUCE_SIZE", warp_reduce_size,
-                                        "OP_SINGLE_WARP_ELEM", single_warp_elem));
+    CeedCallBackend(CeedTryCompile_Cuda(ceed, code.str().c_str(), operator_name.c_str(), &is_compile_good, &data->module, 5, "OP_T_1D", T_1d,
+                                        "OP_MAX_THREADS_PER_BLOCK", max_block_threads, "OP_MIN_BLOCKS_PER_SM", min_blocks_per_sm,
+                                        "OP_WARP_REDUCE_SIZE", warp_reduce_size, "OP_SINGLE_WARP_ELEM", single_warp_elem));
     if (is_compile_good) {
       *is_good_build = true;
       CeedCallBackend(CeedGetKernel_Cuda(ceed, data->module, operator_name.c_str(), &data->op));
@@ -2192,7 +2212,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Cuda_gen(CeedOperator op, boo
   code << tab << "// -----------------------------------------------------------------------------\n";
   if (is_at_points) {
     code << "#if defined(OP_MAX_THREADS_PER_BLOCK) && (OP_MAX_THREADS_PER_BLOCK > 0)\n";
-    code << tab << "extern \"C\" __global__ __launch_bounds__(OP_MAX_THREADS_PER_BLOCK, 2) void " << operator_name
+    code << tab << "extern \"C\" __global__ __launch_bounds__(OP_MAX_THREADS_PER_BLOCK, OP_MIN_BLOCKS_PER_SM) void " << operator_name
          << "(CeedInt num_elem, void* ctx, FieldsInt_Cuda indices, Fields_Cuda fields, Fields_Cuda B, Fields_Cuda G, CeedScalar *W, Points_Cuda "
             "points, CeedScalar *__restrict__ values_array) {\n";
     code << "#else\n";
@@ -2232,7 +2252,12 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Cuda_gen(CeedOperator op, boo
   code << tab << "data.t_id_y = threadIdx.y;\n";
   code << tab << "data.t_id_z = threadIdx.z;\n";
   code << tab << "data.t_id   = threadIdx.x + threadIdx.y*blockDim.x + threadIdx.z*blockDim.y*blockDim.x;\n";
-  code << tab << "data.slice  = slice + data.t_id_z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D") << ";\n";
+  if (is_at_points) {
+    code << tab << "const CeedInt slice_stride = OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D") << " + (blockDim.z > 1 ? 1 : 0);\n";
+    code << tab << "data.slice  = slice + data.t_id_z*slice_stride;\n";
+  } else {
+    code << tab << "data.slice  = slice + data.t_id_z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D") << ";\n";
+  }
 
   // -- Determine input mat reuse
   FieldReuse_Cuda input_matrix_reuse[CEED_FIELD_MAX];
@@ -2464,8 +2489,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Cuda_gen(CeedOperator op, boo
   if (use_shared_cheb) {
     code << tab << "if (blockDim.z == 1 && points.num_per_elem[elem] == 0) continue;\n";
     if (cheb_shared_stride > 0) {
-      code << tab << "CeedScalar *s_cheb_elem = slice + blockDim.z*OP_T_1D" << ((!is_all_tensor || max_dim == 1) ? "" : "*OP_T_1D")
-           << " + data.t_id_z*" << cheb_shared_stride << ";\n";
+      code << tab << "CeedScalar *s_cheb_elem = slice + blockDim.z*slice_stride + data.t_id_z*" << cheb_shared_stride << ";\n";
     }
   }
 
@@ -2674,7 +2698,7 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Cuda_gen(CeedOperator op, boo
     data->thread_1d           = T_1d;
     data->point_block_x       = (is_at_points && is_all_tensor && use_shared_cheb) ? point_block_x : 0;
     data->point_block_y       = (is_at_points && is_all_tensor && use_shared_cheb) ? point_block_y : 0;
-    CeedInt max_block_threads = 0, warp_reduce_size = 0, single_warp_elem = 0;
+    CeedInt max_block_threads = 0, min_blocks_per_sm = 2, warp_reduce_size = 0, single_warp_elem = 0;
 
     if (is_at_points && is_all_tensor && use_shared_cheb) {
       Ceed_Cuda *cuda_data;
@@ -2683,7 +2707,9 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Cuda_gen(CeedOperator op, boo
       const CeedInt elem_threads = point_block_x * point_block_y;
       const CeedInt block_z      = elem_threads < warp_size ? CeedIntMax(warp_size / elem_threads, 1) : 1;
 
-      max_block_threads          = elem_threads * block_z;
+      max_block_threads = elem_threads * block_z;
+      min_blocks_per_sm =
+          CeedOperatorAtPointsMinBlocksPerSM_Cuda_gen(max_block_threads, warp_size, cuda_data->device_prop.maxBlocksPerMultiProcessor, Q_1d);
       const bool is_subwarp_pow2 = (elem_threads > 0) && (elem_threads <= warp_size) && ((elem_threads & (elem_threads - 1)) == 0);
       const bool is_warp_mult    = (elem_threads >= warp_size) && ((elem_threads % warp_size) == 0);
       const bool q_ok            = (max_dim == 1 && Q_1d <= 16) || (max_dim >= 2 && Q_1d <= 4);
@@ -2692,9 +2718,9 @@ static int CeedOperatorBuildKernelAssemblyAtPoints_Cuda_gen(CeedOperator op, boo
       single_warp_elem = (elem_threads <= warp_size) ? 1 : 0;
     }
     CeedCallBackend(CeedTryCompile_Cuda(ceed, code.str().c_str(), (std::string("operator_assembly_at_points_") + qfunction_name).c_str(),
-                                        &is_compile_good, is_full ? &data->module_assemble_full : &data->module_assemble_diagonal, 4, "OP_T_1D", T_1d,
-                                        "OP_MAX_THREADS_PER_BLOCK", max_block_threads, "OP_WARP_REDUCE_SIZE", warp_reduce_size,
-                                        "OP_SINGLE_WARP_ELEM", single_warp_elem));
+                                        &is_compile_good, is_full ? &data->module_assemble_full : &data->module_assemble_diagonal, 5, "OP_T_1D", T_1d,
+                                        "OP_MAX_THREADS_PER_BLOCK", max_block_threads, "OP_MIN_BLOCKS_PER_SM", min_blocks_per_sm,
+                                        "OP_WARP_REDUCE_SIZE", warp_reduce_size, "OP_SINGLE_WARP_ELEM", single_warp_elem));
     if (is_compile_good) {
       *is_good_build = true;
       CeedCallBackend(CeedGetKernel_Cuda(ceed, is_full ? data->module_assemble_full : data->module_assemble_diagonal, operator_name.c_str(),
