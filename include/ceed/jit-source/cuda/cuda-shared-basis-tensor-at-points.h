@@ -20,13 +20,13 @@
 //------------------------------------------------------------------------------
 // Interp
 //------------------------------------------------------------------------------
-extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, 2) __global__
+extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, BASIS_MIN_BLOCKS_PER_SM) __global__
     void InterpAtPoints(const CeedInt num_elem, const CeedScalar *c_B, const CeedInt *points_per_elem, const CeedScalar *__restrict__ d_X,
                         const CeedScalar *__restrict__ d_U, CeedScalar *__restrict__ d_V) {
   extern __shared__ CeedScalar slice[];
 
-  const CeedInt slice_stride = BASIS_T_1D * (BASIS_DIM > 1 ? BASIS_T_1D : 1);
-  const CeedInt cheb_stride  = BASIS_NUM_COMP * BASIS_NUM_QPTS;
+  const CeedInt slice_stride = BASIS_T_1D * (BASIS_DIM > 1 ? BASIS_T_1D : 1) + (blockDim.z > 1 ? 1 : 0);
+  const CeedInt cheb_stride  = BASIS_NUM_COMP * BASIS_NUM_QPTS + ((blockDim.z > 1 && ((BASIS_NUM_COMP * BASIS_NUM_QPTS) % 16) == 0) ? 1 : 0);
 
   SharedData_Cuda data;
   data.t_id_x     = threadIdx.x;
@@ -103,8 +103,8 @@ inline __device__ void InterpTransposeAtPointsCore(const CeedInt num_elem, const
                                                    CeedScalar *__restrict__ d_V) {
   extern __shared__ CeedScalar slice[];
 
-  const CeedInt slice_stride = BASIS_T_1D * (BASIS_DIM > 1 ? BASIS_T_1D : 1);
-  const CeedInt cheb_stride  = BASIS_NUM_COMP * BASIS_NUM_QPTS;
+  const CeedInt slice_stride = BASIS_T_1D * (BASIS_DIM > 1 ? BASIS_T_1D : 1) + (blockDim.z > 1 ? 1 : 0);
+  const CeedInt cheb_stride  = BASIS_NUM_COMP * BASIS_NUM_QPTS + ((blockDim.z > 1 && ((BASIS_NUM_COMP * BASIS_NUM_QPTS) % 16) == 0) ? 1 : 0);
 
   SharedData_Cuda data;
   data.t_id_x     = threadIdx.x;
@@ -203,25 +203,25 @@ inline __device__ void InterpTransposeAtPointsCore(const CeedInt num_elem, const
 #elif BASIS_DIM == 3
   LoadChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
   InterpTransposeTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
-    if (APPLY_ADD) {
-      SumElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+  if (APPLY_ADD) {
+    SumElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+                                                    BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+  } else {
+    WriteElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
                                                       BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-    } else {
-      WriteElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
-                                                        BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-    }
+  }
 #endif
     __syncthreads();
   }
 }
 
-extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, 2) __global__
+extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, BASIS_MIN_BLOCKS_PER_SM) __global__
     void InterpTransposeAtPoints(const CeedInt num_elem, const CeedScalar *c_B, const CeedInt *points_per_elem, const CeedScalar *__restrict__ d_X,
                                  const CeedScalar *__restrict__ d_U, CeedScalar *__restrict__ d_V) {
   InterpTransposeAtPointsCore<false>(num_elem, c_B, points_per_elem, d_X, d_U, d_V);
 }
 
-extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, 2) __global__
+extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, BASIS_MIN_BLOCKS_PER_SM) __global__
     void InterpTransposeAddAtPoints(const CeedInt num_elem, const CeedScalar *c_B, const CeedInt *points_per_elem, const CeedScalar *__restrict__ d_X,
                                     const CeedScalar *__restrict__ d_U, CeedScalar *__restrict__ d_V) {
   InterpTransposeAtPointsCore<true>(num_elem, c_B, points_per_elem, d_X, d_U, d_V);
@@ -230,13 +230,13 @@ extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, 2) __global__
 //------------------------------------------------------------------------------
 // Grad
 //------------------------------------------------------------------------------
-extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, 2) __global__
+extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, BASIS_MIN_BLOCKS_PER_SM) __global__
     void GradAtPoints(const CeedInt num_elem, const CeedScalar *c_B, const CeedInt *points_per_elem, const CeedScalar *__restrict__ d_X,
                       const CeedScalar *__restrict__ d_U, CeedScalar *__restrict__ d_V) {
   extern __shared__ CeedScalar slice[];
 
-  const CeedInt slice_stride = BASIS_T_1D * (BASIS_DIM > 1 ? BASIS_T_1D : 1);
-  const CeedInt cheb_stride  = BASIS_NUM_COMP * BASIS_NUM_QPTS;
+  const CeedInt slice_stride = BASIS_T_1D * (BASIS_DIM > 1 ? BASIS_T_1D : 1) + (blockDim.z > 1 ? 1 : 0);
+  const CeedInt cheb_stride  = BASIS_NUM_COMP * BASIS_NUM_QPTS + ((blockDim.z > 1 && ((BASIS_NUM_COMP * BASIS_NUM_QPTS) % 16) == 0) ? 1 : 0);
 
   SharedData_Cuda data;
   data.t_id_x     = threadIdx.x;
@@ -318,8 +318,8 @@ inline __device__ void GradTransposeAtPointsCore(const CeedInt num_elem, const C
                                                  CeedScalar *__restrict__ d_V) {
   extern __shared__ CeedScalar slice[];
 
-  const CeedInt slice_stride = BASIS_T_1D * (BASIS_DIM > 1 ? BASIS_T_1D : 1);
-  const CeedInt cheb_stride  = BASIS_NUM_COMP * BASIS_NUM_QPTS;
+  const CeedInt slice_stride = BASIS_T_1D * (BASIS_DIM > 1 ? BASIS_T_1D : 1) + (blockDim.z > 1 ? 1 : 0);
+  const CeedInt cheb_stride  = BASIS_NUM_COMP * BASIS_NUM_QPTS + ((blockDim.z > 1 && ((BASIS_NUM_COMP * BASIS_NUM_QPTS) % 16) == 0) ? 1 : 0);
 
   SharedData_Cuda data;
   data.t_id_x     = threadIdx.x;
@@ -423,25 +423,25 @@ inline __device__ void GradTransposeAtPointsCore(const CeedInt num_elem, const C
 #elif BASIS_DIM == 3
   LoadChebShared3d<BASIS_NUM_COMP, BASIS_Q_1D>(data, s_C, r_C);
   InterpTransposeTensor3d<BASIS_NUM_COMP, BASIS_P_1D, BASIS_Q_1D, BASIS_T_1D>(data, r_C, s_B, r_V);
-    if (APPLY_ADD) {
-      SumElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+  if (APPLY_ADD) {
+    SumElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
+                                                    BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
+  } else {
+    WriteElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
                                                       BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-    } else {
-      WriteElementStrided3d<BASIS_NUM_COMP, BASIS_P_1D>(data, elem, 1, BASIS_P_1D * BASIS_P_1D * BASIS_P_1D * num_elem,
-                                                        BASIS_P_1D * BASIS_P_1D * BASIS_P_1D, r_V, d_V);
-    }
+  }
 #endif
     __syncthreads();
   }
 }
 
-extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, 2) __global__
+extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, BASIS_MIN_BLOCKS_PER_SM) __global__
     void GradTransposeAtPoints(const CeedInt num_elem, const CeedScalar *c_B, const CeedInt *points_per_elem, const CeedScalar *__restrict__ d_X,
                                const CeedScalar *__restrict__ d_U, CeedScalar *__restrict__ d_V) {
   GradTransposeAtPointsCore<false>(num_elem, c_B, points_per_elem, d_X, d_U, d_V);
 }
 
-extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, 2) __global__
+extern "C" __launch_bounds__(BASIS_MAX_THREADS_PER_BLOCK, BASIS_MIN_BLOCKS_PER_SM) __global__
     void GradTransposeAddAtPoints(const CeedInt num_elem, const CeedScalar *c_B, const CeedInt *points_per_elem, const CeedScalar *__restrict__ d_X,
                                   const CeedScalar *__restrict__ d_U, CeedScalar *__restrict__ d_V) {
   GradTransposeAtPointsCore<true>(num_elem, c_B, points_per_elem, d_X, d_U, d_V);
