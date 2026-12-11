@@ -18,10 +18,6 @@ jobs:
     steps:
     - name: Environment setup
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Install LCOV
-      if: ${{ matrix.compiler == 'gcc' }}
-      run: |
-        brew install -y lcov
     - name: Install pkgconf
       run: |
         brew install -y pkgconf
@@ -31,9 +27,8 @@ jobs:
           gcc)
             echo "CC=gcc-15" >> $GITHUB_ENV
             echo "CXX=g++-15" >> $GITHUB_ENV
-            echo "GCOV=gcov-15" >> $GITHUB_ENV
+            echo "GCOV=" >> $GITHUB_ENV
             echo "FC=gfortran-15" >> $GITHUB_ENV
-            echo "COVERAGE=1" >> $GITHUB_ENV
             ;;
           clang)
             echo "CC=$(brew --prefix llvm@20)/bin/clang" >> $GITHUB_ENV
@@ -59,15 +54,3 @@ jobs:
         make info
         make -j
         make PKGCONF=$(brew --prefix pkgconf)/bin/pkgconf JUNIT_BATCH="${{ matrix.os }}-${{ matrix.compiler }}" junit -j
-    - name: Collect coverage
-      if: ${{ matrix.compiler == 'gcc' }}
-      run: |
-        $(brew --prefix lcov)/bin/lcov --directory . --capture --gcov-tool $GCOV --output-file coverage.info --no-external --exclude '/usr/include/*' --rc geninfo_unexecuted_blocks=1 --verbose --demangle-cpp --substitute 's#(^|/)(?!tests/)([^/]+)/(t[^/]+-f\.[^/]+)$#$1$2/tests/$3#g' --substitute 's#([^/]+)/(?<!examples/ceed/)(ex[^/]+-f\.[^/]+)$#$1/examples/ceed/$2#g' --ignore-errors inconsistent --ignore-errors unused,unused
-    - name: Codecov upload
-      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-      if: ${{ matrix.compiler == 'gcc' }}
-      with:
-        verbose: true
-        files: coverage.info
-        plugins: noop
-        token: ${{ secrets.CODECOV_TOKEN }}
