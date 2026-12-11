@@ -1,23 +1,59 @@
 name: Python Wheels
 
 # Build on every branch push, tag push, and pull request change:
-on: [push, pull_request]
-# Alternatively, to publish when a (published) GitHub Release is created, use the following:
-# on:
-#   push:
-#   pull_request:
-#   release:
-#     types:
-#       - published
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  # allow for dispatching on old tags (to fix bad uploads)
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git tag to build and publish (e.g., v1.2.3)"
+        required: false
+        type: string
+      override:
+        description: "Publish as next unused .postN if any files already exist on PyPI (needed if a bad sdist was already uploaded)"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
-  build_wheels:
-    name: Build wheels on ${{ matrix.os }}
+  resolve_version:
+    name: Resolve PyPI version
+    # only trigger for PR `labeled` events if the added label is "release preparation"
+    # this ensures that adding the label later will still trigger the jobs
     if: >-
-      (github.event_name == 'pull_request' &&
-      contains(github.event.pull_request.labels.*.name, 'release preparation')) ||
+      (github.event_name == 'pull_request' && (
+        (github.event.action == 'labeled' && github.event.label.name == 'release preparation') ||
+        (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'release preparation'))
+      )) ||
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      # Sparse checkout of resolve-pypi-version action for older refs
+      - name: Checkout workflow actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+      - name: Checkout target ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          path: src
+      - name: Resolve version
+        id: resolve
+        uses: ./.github/actions/resolve-pypi-version
+        with:
+          template-path: src/ceed.pc.template
+          override: ${{ inputs.override || false }}
+
+  build_wheels:
+    name: Build wheels on ${{ matrix.os }}
+    needs: resolve_version
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -26,49 +62,82 @@ jobs:
     steps:
       - name: Environment setup
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - name: Set resolved version
+        env:
+          RESOLVED_VERSION: ${{ needs.resolve_version.outputs.version }}
+        run: |
+          sed -i "s/^Version: .*/Version: ${RESOLVED_VERSION}/" ceed.pc.template
       - name: Build wheels
         uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
       - name: Upload wheels
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: wheels-${{ matrix.os }}
           path: ./wheelhouse/*.whl
 
   build_sdist:
     name: Build source distribution
-    if: >-
-      (github.event_name == 'pull_request' &&
-      contains(github.event.pull_request.labels.*.name, 'release preparation')) ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    needs: resolve_version
     runs-on: ubuntu-latest
     steps:
       - name: Environment setup
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - name: Ensure MANIFEST.in exists
+        run: |
+          if [ ! -f MANIFEST.in ]; then
+            cat <<'EOF' > MANIFEST.in
+          include Makefile
+          include common.mk
+          include ceed.pc.template
+          include requirements.txt
+          include LICENSE
+          include NOTICE
+
+          graft include
+          graft interface
+          graft backends
+          graft gallery
+
+          global-exclude *.o *.so *.a *.dylib *.pyc __pycache__
+          prune build
+          prune lib
+          EOF
+          fi
+      - name: Set resolved version
+        env:
+          RESOLVED_VERSION: ${{ needs.resolve_version.outputs.version }}
+        run: |
+          sed -i "s/^Version: .*/Version: ${RESOLVED_VERSION}/" ceed.pc.template
       - name: Build sdist
         run: pipx run build --sdist
       - name: Upload sdist
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: sdist
           path: dist/*.tar.gz
 
   upload_pypi:
     needs: [build_wheels, build_sdist]
     runs-on: ubuntu-latest
     # upload to PyPI on every tag starting with 'v'
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    # alternatively, to publish when a GitHub Release is created, use the following rule:
-    # if: github.event_name == 'release' && github.event.action == 'published'
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.ref != '')
     steps:
       - name: Download
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           # unpacks default artifact into dist/
-          # if `name: artifact` is omitted, the action will create extra parent dir
-          name: artifact
           path: dist
+          merge-multiple: true
       - name: Publish
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           user: __token__
           password: ${{ secrets.PYPI_TOKEN }}
+          skip-existing: true
           # To test: repository_url: https://test.pypi.org/legacy/

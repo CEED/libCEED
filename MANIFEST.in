@@ -1,0 +1,15 @@
+include Makefile
+include common.mk
+include ceed.pc.template
+include requirements.txt
+include LICENSE
+include NOTICE
+
+graft include
+graft interface
+graft backends
+graft gallery
+
+global-exclude *.o *.so *.a *.dylib *.pyc __pycache__
+prune build
+prune lib
