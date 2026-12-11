@@ -216,8 +216,8 @@ static int CeedOperatorApplyAddCore_Hip_gen(CeedOperator op, hipStream_t stream,
   }
   const CeedInt slice_per_elem        = (is_tensor && data->dim > 1) ? (data->thread_1d * data->thread_1d) : data->thread_1d;
   const CeedInt per_elem_shared_bytes = (slice_per_elem + data->shared_mem_per_elem) * sizeof(CeedScalar);
-  const CeedInt max_shared_bytes      = hip_data->device_prop.sharedMemPerBlock > 4096 ? hip_data->device_prop.sharedMemPerBlock - 4096
-                                                                                       : hip_data->device_prop.sharedMemPerBlock;
+  const CeedInt max_shared_bytes =
+      hip_data->device_prop.sharedMemPerBlock > 4096 ? hip_data->device_prop.sharedMemPerBlock - 4096 : hip_data->device_prop.sharedMemPerBlock;
 
   if ((data->shared_mem_per_elem > 0 || data->point_block_x > 0) && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
     block_sizes[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
@@ -671,8 +671,8 @@ static int CeedOperatorLinearAssembleAddDiagonalAtPoints_Hip_gen(CeedOperator op
 
     const CeedInt slice_per_elem        = data->dim > 1 ? (data->thread_1d * data->thread_1d) : data->thread_1d;
     const CeedInt per_elem_shared_bytes = (slice_per_elem + data->shared_mem_per_elem) * sizeof(CeedScalar);
-    const CeedInt max_shared_bytes      = hip_data->device_prop.sharedMemPerBlock > 4096 ? hip_data->device_prop.sharedMemPerBlock - 4096
-                                                                                         : hip_data->device_prop.sharedMemPerBlock;
+    const CeedInt max_shared_bytes =
+        hip_data->device_prop.sharedMemPerBlock > 4096 ? hip_data->device_prop.sharedMemPerBlock - 4096 : hip_data->device_prop.sharedMemPerBlock;
 
     if ((data->shared_mem_per_elem > 0 || data->point_block_x > 0) && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
       block_sizes[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
@@ -853,8 +853,8 @@ static int CeedOperatorAssembleSingleAtPoints_Hip_gen(CeedOperator op, CeedInt o
 
     const CeedInt slice_per_elem        = data->dim > 1 ? (data->thread_1d * data->thread_1d) : data->thread_1d;
     const CeedInt per_elem_shared_bytes = (slice_per_elem + data->shared_mem_per_elem) * sizeof(CeedScalar);
-    const CeedInt max_shared_bytes      = Hip_data->device_prop.sharedMemPerBlock > 4096 ? Hip_data->device_prop.sharedMemPerBlock - 4096
-                                                                                         : Hip_data->device_prop.sharedMemPerBlock;
+    const CeedInt max_shared_bytes =
+        Hip_data->device_prop.sharedMemPerBlock > 4096 ? Hip_data->device_prop.sharedMemPerBlock - 4096 : Hip_data->device_prop.sharedMemPerBlock;
 
     if ((data->shared_mem_per_elem > 0 || data->point_block_x > 0) && block_sizes[2] * per_elem_shared_bytes > max_shared_bytes) {
       block_sizes[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
