@@ -375,8 +375,8 @@ static int CeedBasisApplyAtPointsCore_Cuda_shared(CeedBasis basis, bool apply_ad
     const CeedInt max_block_threads = elem_threads * data->point_elems_per_block;
     const bool    is_subwarp_pow2   = (elem_threads > 0) && (elem_threads <= warp_size) && ((elem_threads & (elem_threads - 1)) == 0);
     const bool    is_warp_mult      = (elem_threads >= warp_size) && ((elem_threads % warp_size) == 0);
-    const bool    q_ok              = (dim == 1 && Q_1d <= 16) || (dim >= 2 && Q_1d <= 4);
-    const CeedInt warp_reduce_size  = ((is_subwarp_pow2 || is_warp_mult) && q_ok) ? CeedIntMin(elem_threads, warp_size) : 0;
+    const bool    q_low_order       = (dim == 1 && Q_1d <= 16) || (dim >= 2 && Q_1d <= 4);
+    const CeedInt warp_reduce_size  = ((is_subwarp_pow2 || is_warp_mult) && q_low_order) ? CeedIntMin(elem_threads, warp_size) : 0;
     const CeedInt single_warp_elem  = (elem_threads <= warp_size) ? 1 : 0;
 
     const CeedInt target_warps_per_sm = (Q_1d <= 4) ? 20 : 16;
