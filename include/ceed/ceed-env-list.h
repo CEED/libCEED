@@ -42,6 +42,9 @@ CEED_ENV_STRING(Hipcc, CEED_STRINGIFY(CEED_HIPCC), "CEED_HIPCC")
 // Tensor contraction even-odd decomposition
 CEED_ENV_FLAG(ContractUseEvenOdd, false, "CEED_CONTRACT_USE_EVEN_ODD")
 
+// CeedOperatorApply overwrites its active output where supported; disable for binary-equivalent benchmarking
+CEED_ENV_FLAG(OperatorOverwriteOutput, true, "CEED_OPERATOR_OVERWRITE_OUTPUT")
+
 // HIP backend environment variables
 CEED_ENV_ONLY_FLAG(HipHsaXnack, false, "HSA_XNACK")
 
