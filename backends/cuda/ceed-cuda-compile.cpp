@@ -188,7 +188,7 @@ static inline int CeedJitGetOpts_NVRTC(Ceed ceed, const char ***opts, int *num_o
 #endif
   // NVRTC only emits SASS, and so runs ptxas, since CUDA 11.1
   warn_double    = warn_double && CUDA_VERSION >= 11010;
-  int opts_count = warn_double ? 7 : 3;
+  int opts_count = (warn_double ? 7 : 3) + (CeedDebugFlag(ceed) ? 1 : 0);
 
   // Standard options
   CeedCallBackend(CeedCalloc(opts_count, opts));
@@ -221,12 +221,13 @@ static inline int CeedJitGetOpts_NVRTC(Ceed ceed, const char ***opts, int *num_o
     CeedCallBackend(CeedStringAllocCopy("-Xptxas", (char **)&(*opts)[5]));
     CeedCallBackend(CeedStringAllocCopy("--warn-on-double-precision-use", (char **)&(*opts)[6]));
   }
+  if (CeedDebugFlag(ceed)) CeedCallBackend(CeedStringAllocCopy("-G", (char **)&(*opts)[opts_count - 1]));
   *num_opts = opts_count;
   return CEED_ERROR_SUCCESS;
 }
 
 static inline int CeedJitGetOpts_NVCC(Ceed ceed, const char ***opts, int *num_opts) {
-  int opts_count = 2;
+  int opts_count = 2 + (CeedDebugFlag(ceed) ? 1 : 0);
 
   // Standard options
   CeedCallBackend(CeedCalloc(opts_count, opts));
@@ -251,6 +252,7 @@ static inline int CeedJitGetOpts_NVCC(Ceed ceed, const char ***opts, int *num_op
     CeedCallBackend(CeedStringAllocCopy(arch_arg.c_str(), (char **)&(*opts)[0]));
   }
   CeedCallBackend(CeedStringAllocCopy("-Dint32_t=int", (char **)&(*opts)[1]));
+  if (CeedDebugFlag(ceed)) CeedCallBackend(CeedStringAllocCopy("-G", (char **)&(*opts)[2]));
   *num_opts = opts_count;
   return CEED_ERROR_SUCCESS;
 }
