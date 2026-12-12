@@ -236,7 +236,7 @@ The `/gpu/cuda/*` backends provide GPU performance strictly using CUDA.
 For tensor elements (quadrilaterals, hexahedra) with H1 tensor product bases or non-tensor bases of degree 2 or less, the `/gpu/cuda/gen` backend provides the best performance.
 For simplicial elements (triangles, tetrahedra) and/or H1 non-tensor, H(div), or H(curl) bases with polynomial degree of 3 or more, the `/gpu/cuda/cublas` backend provides the best performance.
 CUDA kernels are compiled at runtime with NVRTC by default.
-Set `CEED_CUDA_CLANG_CXX` to compile them with Clang instead, and `CEED_CUDA_CLANG_FLAGS` to pass additional flags to Clang.
+Set `CEED_CUDA_CLANG_CXX` to compile them with Clang instead, and `CEED_CUDA_JIT_FLAGS` to pass additional flags to the compiler in use.
 
 The `/gpu/hip/*` backends provide GPU performance strictly using HIP.
 They are based on the `/gpu/cuda/*` backends.

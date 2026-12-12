@@ -347,6 +347,23 @@ static inline int CeedJitGetAdditionalOpts_Ceed(Ceed ceed, const char ***opts, i
     CeedCallBackend(CeedRestoreJitDefines(ceed, &jit_defines));
     opts_count += num_jit_defines;
   }
+  // User flags, last so that they take precedence
+  {
+    const char *jit_flags;
+
+    CeedCallBackend(CeedGetCudaJitFlags(ceed, &jit_flags));
+    if (jit_flags) {
+      std::istringstream flags_stream(jit_flags);
+      std::string        flag;
+
+      // NVRTC requires each flag to be a separate option
+      while (flags_stream >> flag) {
+        CeedCallBackend(CeedRealloc(opts_count + 1, opts));
+        CeedCallBackend(CeedStringAllocCopy(flag.c_str(), (char **)&(*opts)[opts_count]));
+        opts_count++;
+      }
+    }
+  }
   *num_opts = opts_count;
   return CEED_ERROR_SUCCESS;
 }
@@ -577,17 +594,6 @@ static int CeedCompileCore_Cuda_Clang(Ceed ceed, const std::string &source, cons
       CeedCallBackend(CeedJitGetOpts_Clang(ceed, &opts, &num_opts));
     }
     CeedCallBackend(CeedJitGetAdditionalOpts_Ceed(ceed, &opts, &num_opts));
-    // User flags, last so that they take precedence
-    {
-      const char *user_flags;
-
-      CeedCallBackend(CeedGetCudaClangFlags(ceed, &user_flags));
-      if (user_flags && *user_flags != '\0') {
-        CeedCallBackend(CeedRealloc(num_opts + 1, &opts));
-        CeedCallBackend(CeedStringAllocCopy(user_flags, (char **)&opts[num_opts]));
-        num_opts++;
-      }
-    }
     for (CeedInt i = 0; i < num_opts; i++) opts_str += std::string(opts[i]) + " ";
     // Add flags to source
     code << "\n";
