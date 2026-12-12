@@ -44,6 +44,7 @@ CEED_ENV_FLAG(ContractUseEvenOdd, false, "CEED_CONTRACT_USE_EVEN_ODD")
 
 // HIP backend environment variables
 CEED_ENV_ONLY_FLAG(HipHsaXnack, false, "HSA_XNACK")
+CEED_ENV_STRING(HipJitFlags, NULL, "CEED_HIP_JIT_FLAGS")
 
 // CUDA backend environment variables
 CEED_ENV_FLAG(CudaEnableGraph, true, "CEED_CUDA_ENABLE_GRAPH", "CEED_ENABLE_CUDA_GRAPH")

@@ -144,6 +144,23 @@ static inline int CeedJitGetOpts_Hip(Ceed ceed, const char ***opts, int *num_opt
     CeedCallBackend(CeedRestoreJitDefines(ceed, &jit_defines));
     opts_count += num_jit_defines;
   }
+  // User flags, last so that they take precedence
+  {
+    const char *jit_flags;
+
+    CeedCallBackend(CeedGetHipJitFlags(ceed, &jit_flags));
+    if (jit_flags) {
+      std::istringstream flags_stream(jit_flags);
+      std::string        flag;
+
+      // HIPRTC requires each flag to be a separate option
+      while (flags_stream >> flag) {
+        CeedCallBackend(CeedRealloc(opts_count + 1, opts));
+        CeedCallBackend(CeedStringAllocCopy(flag.c_str(), (char **)&(*opts)[opts_count]));
+        opts_count++;
+      }
+    }
+  }
   *num_opts = opts_count;
   return CEED_ERROR_SUCCESS;
 }

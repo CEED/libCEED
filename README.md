@@ -243,6 +243,7 @@ They are based on the `/gpu/cuda/*` backends.
 ROCm version 4.2 or newer is required.
 For tensor elements (quadrilaterals, hexahedra) with H1 tensor product bases or non-tensor bases of degree 2 or less, the `/gpu/hip/gen` backend provides the best performance.
 For simplicial elements (triangles, tetrahedra) and/or H1 non-tensor, H(div), or H(curl) bases with polynomial degree of 3 or more, the `/gpu/hip/hipblas` backend provides the best performance.
+Set `CEED_HIP_JIT_FLAGS` to pass additional flags when compiling HIP kernels at runtime.
 
 The `/gpu/hip/*` backends can also run on non-AMD GPUs (e.g., Intel) via [chipStar](https://github.com/CHIP-SPV/chipStar), which implements HIP on top of SPIR-V through Level Zero or OpenCL.
 To build against chipStar, set `HIP_DIR` to the chipStar install prefix (in place of `ROCM_DIR`); libCEED's Makefile detects chipStar by inspecting `hipconfig` and automatically enables the required code paths.
