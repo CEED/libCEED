@@ -577,6 +577,17 @@ static int CeedCompileCore_Cuda_Clang(Ceed ceed, const std::string &source, cons
       CeedCallBackend(CeedJitGetOpts_Clang(ceed, &opts, &num_opts));
     }
     CeedCallBackend(CeedJitGetAdditionalOpts_Ceed(ceed, &opts, &num_opts));
+    // User flags, last so that they take precedence
+    {
+      const char *user_flags;
+
+      CeedCallBackend(CeedGetCudaClangFlags(ceed, &user_flags));
+      if (user_flags && *user_flags != '\0') {
+        CeedCallBackend(CeedRealloc(num_opts + 1, &opts));
+        CeedCallBackend(CeedStringAllocCopy(user_flags, (char **)&opts[num_opts]));
+        num_opts++;
+      }
+    }
     for (CeedInt i = 0; i < num_opts; i++) opts_str += std::string(opts[i]) + " ";
     // Add flags to source
     code << "\n";

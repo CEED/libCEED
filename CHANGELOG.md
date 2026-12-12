@@ -11,6 +11,7 @@ On this page we provide a summary of the main API changes, new features and exam
 - Add `CEED_CUDA_ERROR_ON_DOUBLE_PRECISION_USE` environment variable, which makes single precision CUDA JiT compilation fail on double precision instructions.
 - Add caching for CPU, CUDA, and HIP JiT kernels. Cached files are stored in `CEED_CACHE_BASE_DIR` and can be removed via `make clean-cache`.
   Caching uses a two-stage approach, first checking if the source matches any in-memory cached files, then falling back to checking whether the preprocessed source matched the hash of any disk-cached files.
+- Add `CEED_CUDA_CLANG_FLAGS` environment variable to pass additional flags, such as compiler plugins, when compiling CUDA JiT kernels with Clang.
 
 (v1-1-2)=
 
