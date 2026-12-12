@@ -154,6 +154,7 @@ static inline int CeedJitGetOpts_Hip(Ceed ceed, const char ***opts, int *num_opt
       std::string        flag;
 
       // HIPRTC requires each flag to be a separate option
+      // Note: flags are split on whitespace, so quoted arguments and escaped spaces are not supported
       while (flags_stream >> flag) {
         CeedCallBackend(CeedRealloc(opts_count + 1, opts));
         CeedCallBackend(CeedStringAllocCopy(flag.c_str(), (char **)&(*opts)[opts_count]));

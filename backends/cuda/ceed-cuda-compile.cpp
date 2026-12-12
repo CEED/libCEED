@@ -357,6 +357,7 @@ static inline int CeedJitGetAdditionalOpts_Ceed(Ceed ceed, const char ***opts, i
       std::string        flag;
 
       // NVRTC requires each flag to be a separate option
+      // Note: flags are split on whitespace, so quoted arguments and escaped spaces are not supported
       while (flags_stream >> flag) {
         CeedCallBackend(CeedRealloc(opts_count + 1, opts));
         CeedCallBackend(CeedStringAllocCopy(flag.c_str(), (char **)&(*opts)[opts_count]));
