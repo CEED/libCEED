@@ -208,6 +208,83 @@ static int CeedBasisApplyAddTensor_Cuda_shared(CeedBasis basis, const CeedInt nu
 }
 
 //------------------------------------------------------------------------------
+// Compute thread block geometry for AtPoints basis kernels
+//------------------------------------------------------------------------------
+static int ComputeAtPointsThreadBlock_Cuda_shared(Ceed ceed, const CeedInt dim, const CeedInt P_1d, const CeedInt Q_1d, const CeedInt num_comp,
+                                                  const CeedInt max_num_points, CeedInt *block_x, CeedInt *block_y, CeedInt *elems_per_block,
+                                                  CeedInt *thread_1d) {
+  Ceed_Cuda *cuda_data;
+
+  CeedCallBackend(CeedGetData(ceed, &cuda_data));
+  const CeedInt warp_size   = cuda_data->device_prop.warpSize > 0 ? cuda_data->device_prop.warpSize : 32;
+  const CeedInt max_threads = cuda_data->device_prop.maxThreadsPerBlock > 0 ? CeedIntMin(cuda_data->device_prop.maxThreadsPerBlock, 1024) : 256;
+  const size_t  shared_mem_per_block = cuda_data->device_prop.sharedMemPerBlock > 0 ? cuda_data->device_prop.sharedMemPerBlock : 49152;
+  const CeedInt T_1d_min             = CeedIntMax(P_1d, Q_1d);
+  CeedInt       target_threads;
+
+  if (max_num_points <= warp_size / 2) {
+    target_threads = 16;
+  } else if (max_num_points <= 512) {
+    target_threads = warp_size;
+  } else if (max_num_points <= 1024) {
+    target_threads = CeedIntMin(2 * warp_size, 256);
+  } else {
+    target_threads = CeedIntMin(4 * warp_size, 256);
+  }
+  target_threads = CeedIntMin(target_threads, max_threads);
+
+  if (dim == 1) {
+    const CeedInt bx = CeedIntMin(CeedIntMax(T_1d_min, target_threads), max_threads);
+
+    *block_x   = bx;
+    *block_y   = 1;
+    *thread_1d = bx;
+  } else {
+    CeedInt bx = T_1d_min, by = T_1d_min;
+
+    if (target_threads <= 16 && T_1d_min <= 4) {
+      bx = 4;
+      by = 4;
+    } else if (target_threads <= 32 && T_1d_min <= 4) {
+      bx = 8;
+      by = 4;
+    } else if (target_threads <= 64 && T_1d_min <= 8) {
+      bx = 8;
+      by = 8;
+    } else if (target_threads <= 128 && T_1d_min <= 8) {
+      bx = 16;
+      by = 8;
+    } else if (T_1d_min <= 16) {
+      bx = 16;
+      by = (target_threads + 15) / 16;
+      if (by < T_1d_min) by = T_1d_min;
+    }
+    while (bx * by > max_threads && by > T_1d_min) by--;
+    while (bx * by > max_threads && bx > T_1d_min) bx--;
+    *block_x   = bx;
+    *block_y   = by;
+    *thread_1d = CeedIntMax(bx, by);
+  }
+
+  const CeedInt elem_threads       = (*block_x) * (*block_y);
+  const size_t  s_b_bytes          = (size_t)P_1d * (size_t)Q_1d * sizeof(CeedScalar);
+  const size_t  slice_stride       = (size_t)(*thread_1d) * (size_t)(dim > 1 ? *thread_1d : 1) + 1;
+  const size_t  cheb_stride        = (size_t)num_comp * (size_t)CeedIntPow(Q_1d, dim) + 1;
+  const size_t  elem_shared_bytes  = (slice_stride + cheb_stride) * sizeof(CeedScalar);
+  const size_t  avail_shared_bytes = shared_mem_per_block > s_b_bytes ? shared_mem_per_block - s_b_bytes : 0;
+  const CeedInt max_elems_shared   = elem_shared_bytes > 0 ? (CeedInt)(avail_shared_bytes / elem_shared_bytes) : 1;
+
+  CeedCheck(max_elems_shared >= 1, ceed, CEED_ERROR_BACKEND, "AtPoints basis shared memory requirement (%zu bytes) exceeds device limit (%zu bytes)",
+            elem_shared_bytes + s_b_bytes, shared_mem_per_block);
+
+  CeedInt block_z  = elem_threads < warp_size ? CeedIntMax(warp_size / elem_threads, 1) : 1;
+  block_z          = CeedIntMin(block_z, max_threads / elem_threads);
+  block_z          = CeedIntMin(block_z, max_elems_shared);
+  *elems_per_block = CeedIntMax(block_z, 1);
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
 // Basis apply - tensor AtPoints
 //------------------------------------------------------------------------------
 static int CeedBasisApplyAtPointsCore_Cuda_shared(CeedBasis basis, bool apply_add, const CeedInt num_elem, const CeedInt *num_points,
@@ -249,7 +326,7 @@ static int CeedBasisApplyAtPointsCore_Cuda_shared(CeedBasis basis, bool apply_ad
   }
 
   // Move num_points array to device
-  if (is_transpose) {
+  {
     const CeedInt num_bytes = num_elem * sizeof(CeedInt);
 
     if (num_elem != data->num_elem_at_points) {
@@ -289,14 +366,29 @@ static int CeedBasisApplyAtPointsCore_Cuda_shared(CeedBasis basis, bool apply_ad
 
     // -- Compile kernels
     const char basis_kernel_source[] = "// AtPoints basis source\n#include <ceed/jit-source/cuda/cuda-shared-basis-tensor-at-points.h>\n";
-    CeedInt    num_comp;
 
     if (data->moduleAtPoints) CeedCallCuda(ceed, cuModuleUnload(data->moduleAtPoints));
-    CeedCallBackend(CeedBasisGetNumComponents(basis, &num_comp));
-    CeedCallBackend(CeedCompile_Cuda(ceed, basis_kernel_source, "CeedBasis_H1_Tensor_AtPoints_Cuda_Shared", &data->moduleAtPoints, 8, "BASIS_Q_1D",
-                                     Q_1d, "BASIS_P_1D", P_1d, "BASIS_T_1D", CeedIntMax(Q_1d, P_1d), "BASIS_DIM", dim, "BASIS_NUM_COMP", num_comp,
+    CeedCallBackend(ComputeAtPointsThreadBlock_Cuda_shared(ceed, dim, P_1d, Q_1d, num_comp, max_num_points, &data->point_block_x,
+                                                           &data->point_block_y, &data->point_elems_per_block, &data->point_thread_1d));
+    const CeedInt warp_size         = ceed_Cuda->device_prop.warpSize > 0 ? ceed_Cuda->device_prop.warpSize : 32;
+    const CeedInt elem_threads      = data->point_block_x * data->point_block_y;
+    const CeedInt max_block_threads = elem_threads * data->point_elems_per_block;
+    const bool    is_subwarp_pow2   = (elem_threads > 0) && (elem_threads <= warp_size) && ((elem_threads & (elem_threads - 1)) == 0);
+    const bool    is_warp_mult      = (elem_threads >= warp_size) && ((elem_threads % warp_size) == 0);
+    const bool    q_low_order       = (dim == 1 && Q_1d <= 16) || (dim >= 2 && Q_1d <= 4);
+    const CeedInt warp_reduce_size  = ((is_subwarp_pow2 || is_warp_mult) && q_low_order) ? CeedIntMin(elem_threads, warp_size) : 0;
+    const CeedInt single_warp_elem  = (elem_threads <= warp_size) ? 1 : 0;
+
+    const CeedInt target_warps_per_sm = (Q_1d <= 4) ? 20 : 16;
+    const CeedInt warps_per_block     = CeedDivUpInt(max_block_threads, warp_size);
+    const CeedInt max_blocks_per_sm = ceed_Cuda->device_prop.maxBlocksPerMultiProcessor > 0 ? ceed_Cuda->device_prop.maxBlocksPerMultiProcessor : 16;
+    const CeedInt min_blocks_per_sm = CeedIntMin(CeedIntMax(target_warps_per_sm / warps_per_block, 2), max_blocks_per_sm);
+
+    CeedCallBackend(CeedCompile_Cuda(ceed, basis_kernel_source, "CeedBasis_H1_Tensor_AtPoints_Cuda_Shared", &data->moduleAtPoints, 12, "BASIS_Q_1D",
+                                     Q_1d, "BASIS_P_1D", P_1d, "BASIS_T_1D", data->point_thread_1d, "BASIS_DIM", dim, "BASIS_NUM_COMP", num_comp,
                                      "BASIS_NUM_NODES", CeedIntPow(P_1d, dim), "BASIS_NUM_QPTS", CeedIntPow(Q_1d, dim), "BASIS_NUM_PTS",
-                                     max_num_points));
+                                     max_num_points, "BASIS_MAX_THREADS_PER_BLOCK", max_block_threads, "BASIS_MIN_BLOCKS_PER_SM", min_blocks_per_sm,
+                                     "BASIS_WARP_REDUCE_SIZE", warp_reduce_size, "BASIS_SINGLE_WARP_ELEM", single_warp_elem));
     CeedCallBackend(CeedGetKernel_Cuda(ceed, data->moduleAtPoints, "InterpAtPoints", &data->InterpAtPoints));
     CeedCallBackend(CeedGetKernel_Cuda(ceed, data->moduleAtPoints, "InterpTransposeAtPoints", &data->InterpTransposeAtPoints));
     CeedCallBackend(CeedGetKernel_Cuda(ceed, data->moduleAtPoints, "InterpTransposeAddAtPoints", &data->InterpTransposeAddAtPoints));
@@ -320,104 +412,24 @@ static int CeedBasisApplyAtPointsCore_Cuda_shared(CeedBasis basis, bool apply_ad
 
   // Basis action
   switch (eval_mode) {
-    case CEED_EVAL_INTERP: {
-      CeedInt P_1d, Q_1d;
-
-      CeedCallBackend(CeedBasisGetNumNodes1D(basis, &P_1d));
-      CeedCallBackend(CeedBasisGetNumQuadraturePoints1D(basis, &Q_1d));
-      CeedInt thread_1d = CeedIntMax(Q_1d, P_1d);
-
-      void *interp_args[] = {(void *)&num_elem, &data->d_chebyshev_interp_1d, &data->d_points_per_elem, &d_x, &d_u, &d_v};
-
-      if (dim == 1) {
-        // avoid >512 total threads
-        CeedInt elems_per_block = CeedIntMin(ceed_Cuda->device_prop.maxThreadsDim[2], CeedIntMax(512 / thread_1d, 1));
-        CeedInt grid            = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
-        CeedInt shared_mem      = elems_per_block * thread_1d * sizeof(CeedScalar);
-
-        if (is_transpose) {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, apply_add ? data->InterpTransposeAddAtPoints : data->InterpTransposeAtPoints, NULL, grid,
-                                                      thread_1d, 1, elems_per_block, shared_mem, interp_args));
-        } else {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, data->InterpAtPoints, NULL, grid, thread_1d, 1, elems_per_block, shared_mem,
-                                                      interp_args));
-        }
-      } else if (dim == 2) {
-        const CeedInt opt_elems[7] = {0, 32, 8, 6, 4, 2, 8};
-        // elems_per_block must be at least 1
-        CeedInt elems_per_block = CeedIntMax(thread_1d < 7 ? opt_elems[thread_1d] / num_comp : 1, 1);
-        CeedInt grid            = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
-        CeedInt shared_mem      = elems_per_block * thread_1d * thread_1d * sizeof(CeedScalar);
-
-        if (is_transpose) {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, apply_add ? data->InterpTransposeAddAtPoints : data->InterpTransposeAtPoints, NULL, grid,
-                                                      thread_1d, thread_1d, elems_per_block, shared_mem, interp_args));
-        } else {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, data->InterpAtPoints, NULL, grid, thread_1d, thread_1d, elems_per_block, shared_mem,
-                                                      interp_args));
-        }
-      } else if (dim == 3) {
-        CeedInt elems_per_block = 1;
-        CeedInt grid            = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
-        CeedInt shared_mem      = elems_per_block * thread_1d * thread_1d * sizeof(CeedScalar);
-
-        if (is_transpose) {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, apply_add ? data->InterpTransposeAddAtPoints : data->InterpTransposeAtPoints, NULL, grid,
-                                                      thread_1d, thread_1d, elems_per_block, shared_mem, interp_args));
-        } else {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, data->InterpAtPoints, NULL, grid, thread_1d, thread_1d, elems_per_block, shared_mem,
-                                                      interp_args));
-        }
-      }
-    } break;
+    case CEED_EVAL_INTERP:
     case CEED_EVAL_GRAD: {
-      CeedInt P_1d, Q_1d;
+      const CeedInt elems_per_block = data->point_elems_per_block;
+      const CeedInt grid            = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
+      const CeedInt slice_stride    = data->point_thread_1d * (dim > 1 ? data->point_thread_1d : 1) + (elems_per_block > 1 ? 1 : 0);
+      const CeedInt cheb_raw        = num_comp * CeedIntPow(Q_1d, dim);
+      const CeedInt cheb_stride     = cheb_raw + ((elems_per_block > 1 && (cheb_raw % 16) == 0) ? 1 : 0);
+      const CeedInt shared_mem      = elems_per_block * (slice_stride + cheb_stride) * sizeof(CeedScalar);
+      void         *args[]          = {(void *)&num_elem, &data->d_chebyshev_interp_1d, &data->d_points_per_elem, &d_x, &d_u, &d_v};
+      CUfunction    kernel;
 
-      CeedCallBackend(CeedBasisGetNumNodes1D(basis, &P_1d));
-      CeedCallBackend(CeedBasisGetNumQuadraturePoints1D(basis, &Q_1d));
-      CeedInt thread_1d = CeedIntMax(Q_1d, P_1d);
-
-      void *grad_args[] = {(void *)&num_elem, &data->d_chebyshev_interp_1d, &data->d_points_per_elem, &d_x, &d_u, &d_v};
-
-      if (dim == 1) {
-        // avoid >512 total threads
-        CeedInt elems_per_block = CeedIntMin(ceed_Cuda->device_prop.maxThreadsDim[2], CeedIntMax(512 / thread_1d, 1));
-        CeedInt grid            = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
-        CeedInt shared_mem      = elems_per_block * thread_1d * sizeof(CeedScalar);
-
-        if (is_transpose) {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, apply_add ? data->GradTransposeAddAtPoints : data->GradTransposeAtPoints, NULL, grid,
-                                                      thread_1d, 1, elems_per_block, shared_mem, grad_args));
-        } else {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, data->GradAtPoints, NULL, grid, thread_1d, 1, elems_per_block, shared_mem, grad_args));
-        }
-      } else if (dim == 2) {
-        const CeedInt opt_elems[7] = {0, 32, 8, 6, 4, 2, 8};
-        // elems_per_block must be at least 1
-        CeedInt elems_per_block = CeedIntMax(thread_1d < 7 ? opt_elems[thread_1d] / num_comp : 1, 1);
-        CeedInt grid            = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
-        CeedInt shared_mem      = elems_per_block * thread_1d * thread_1d * sizeof(CeedScalar);
-
-        if (is_transpose) {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, apply_add ? data->GradTransposeAddAtPoints : data->GradTransposeAtPoints, NULL, grid,
-                                                      thread_1d, thread_1d, elems_per_block, shared_mem, grad_args));
-        } else {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, data->GradAtPoints, NULL, grid, thread_1d, thread_1d, elems_per_block, shared_mem,
-                                                      grad_args));
-        }
-      } else if (dim == 3) {
-        CeedInt elems_per_block = 1;
-        CeedInt grid            = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
-        CeedInt shared_mem      = elems_per_block * thread_1d * thread_1d * sizeof(CeedScalar);
-
-        if (is_transpose) {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, apply_add ? data->GradTransposeAddAtPoints : data->GradTransposeAtPoints, NULL, grid,
-                                                      thread_1d, thread_1d, elems_per_block, shared_mem, grad_args));
-        } else {
-          CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, data->GradAtPoints, NULL, grid, thread_1d, thread_1d, elems_per_block, shared_mem,
-                                                      grad_args));
-        }
+      if (eval_mode == CEED_EVAL_INTERP) {
+        kernel = is_transpose ? (apply_add ? data->InterpTransposeAddAtPoints : data->InterpTransposeAtPoints) : data->InterpAtPoints;
+      } else {
+        kernel = is_transpose ? (apply_add ? data->GradTransposeAddAtPoints : data->GradTransposeAtPoints) : data->GradAtPoints;
       }
+      CeedCallBackend(CeedRunKernelDimShared_Cuda(ceed, kernel, NULL, grid, data->point_block_x, data->point_block_y, elems_per_block, shared_mem,
+                                                  args));
     } break;
     case CEED_EVAL_WEIGHT:
     case CEED_EVAL_NONE: /* handled separately below */
