@@ -471,11 +471,16 @@ int CeedElemRestrictionSetELayout(CeedElemRestriction rstr, CeedInt layout[3]) {
 **/
 int CeedElemRestrictionGetAtPointsElementOffset(CeedElemRestriction rstr, CeedInt elem, CeedSize *elem_offset) {
   CeedInt             num_comp;
+  CeedInt             num_elem;
   CeedRestrictionType rstr_type;
+  const CeedInt      *offsets;
 
   CeedCall(CeedElemRestrictionGetType(rstr, &rstr_type));
   CeedCheck(rstr_type == CEED_RESTRICTION_POINTS, CeedElemRestrictionReturnCeed(rstr), CEED_ERROR_INCOMPATIBLE,
             "Can only compute offset for a points CeedElemRestriction");
+
+  CeedCall(CeedElemRestrictionGetNumElements(rstr, &num_elem));
+  CeedCheck(elem < num_elem, CeedElemRestrictionReturnCeed(rstr), CEED_ERROR_DIMENSION, "Element %d out of range: [0, %d)", elem, num_elem);
 
   // Backend method
   if (rstr->GetAtPointsElementOffset) {
@@ -484,14 +489,10 @@ int CeedElemRestrictionGetAtPointsElementOffset(CeedElemRestriction rstr, CeedIn
   }
 
   // Default layout (CPU)
-  *elem_offset = 0;
   CeedCall(CeedElemRestrictionGetNumComponents(rstr, &num_comp));
-  for (CeedInt i = 0; i < elem; i++) {
-    CeedInt num_points;
-
-    CeedCall(CeedElemRestrictionGetNumPointsInElement(rstr, i, &num_points));
-    *elem_offset += num_points * num_comp;
-  }
+  CeedCall(CeedElemRestrictionGetOffsets(rstr, CEED_MEM_HOST, &offsets));
+  *elem_offset = num_elem > 0 ? num_comp * (offsets[elem] - num_elem - 1) : 0;
+  CeedCall(CeedElemRestrictionRestoreOffsets(rstr, &offsets));
   return CEED_ERROR_SUCCESS;
 }
 
