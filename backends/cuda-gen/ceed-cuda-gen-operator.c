@@ -34,7 +34,6 @@ static int CeedOperatorDestroy_Cuda_gen(CeedOperator op) {
   if (impl->module_assemble_full) CeedCallCuda(ceed, cuModuleUnload(impl->module_assemble_full));
   if (impl->module_assemble_diagonal) CeedCallCuda(ceed, cuModuleUnload(impl->module_assemble_diagonal));
   if (impl->module_assemble_qfunction) CeedCallCuda(ceed, cuModuleUnload(impl->module_assemble_qfunction));
-  if (impl->points.num_per_elem) CeedCallCuda(ceed, cudaFree((void *)impl->points.num_per_elem));
   if (impl->graph_instance) {
     CeedCallCuda(ceed, cudaGraphExecDestroy(impl->graph_instance));
     impl->graph_instance = NULL;
@@ -196,34 +195,11 @@ static int CeedOperatorApplyAddCore_Cuda_gen(CeedOperator op, CUstream stream, c
   // Point coordinates, if needed
   CeedCallBackend(CeedOperatorIsAtPoints(op, &is_at_points));
   if (is_at_points) {
-    // Coords
     CeedVector vec;
 
     CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &vec));
     CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_DEVICE, &data->points.coords));
     CeedCallBackend(CeedVectorDestroy(&vec));
-
-    // Points per elem
-    if (num_elem != data->points.num_elem) {
-      CeedInt            *points_per_elem;
-      const CeedInt       num_bytes   = num_elem * sizeof(CeedInt);
-      CeedElemRestriction rstr_points = NULL;
-
-      data->points.num_elem = num_elem;
-      CeedCallBackend(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-      CeedCallBackend(CeedCalloc(num_elem, &points_per_elem));
-      for (CeedInt e = 0; e < num_elem; e++) {
-        CeedInt num_points_elem;
-
-        CeedCallBackend(CeedElemRestrictionGetNumPointsInElement(rstr_points, e, &num_points_elem));
-        points_per_elem[e] = num_points_elem;
-      }
-      if (data->points.num_per_elem) CeedCallCuda(ceed, cudaFree((void **)data->points.num_per_elem));
-      CeedCallCuda(ceed, cudaMalloc((void **)&data->points.num_per_elem, num_bytes));
-      CeedCallCuda(ceed, cudaMemcpy((void *)data->points.num_per_elem, points_per_elem, num_bytes, cudaMemcpyHostToDevice));
-      CeedCallBackend(CeedElemRestrictionDestroy(&rstr_points));
-      CeedCallBackend(CeedFree(&points_per_elem));
-    }
   }
 
   // Get context data
@@ -932,28 +908,6 @@ static int CeedOperatorLinearAssembleAddDiagonalAtPoints_Cuda_gen(CeedOperator o
       CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &vec));
       CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_DEVICE, &data->points.coords));
       CeedCallBackend(CeedVectorDestroy(&vec));
-
-      // Points per elem
-      if (num_elem != data->points.num_elem) {
-        CeedInt            *points_per_elem;
-        const CeedInt       num_bytes   = num_elem * sizeof(CeedInt);
-        CeedElemRestriction rstr_points = NULL;
-
-        data->points.num_elem = num_elem;
-        CeedCallBackend(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-        CeedCallBackend(CeedCalloc(num_elem, &points_per_elem));
-        for (CeedInt e = 0; e < num_elem; e++) {
-          CeedInt num_points_elem;
-
-          CeedCallBackend(CeedElemRestrictionGetNumPointsInElement(rstr_points, e, &num_points_elem));
-          points_per_elem[e] = num_points_elem;
-        }
-        if (data->points.num_per_elem) CeedCallCuda(ceed, cudaFree((void **)data->points.num_per_elem));
-        CeedCallCuda(ceed, cudaMalloc((void **)&data->points.num_per_elem, num_bytes));
-        CeedCallCuda(ceed, cudaMemcpy((void *)data->points.num_per_elem, points_per_elem, num_bytes, cudaMemcpyHostToDevice));
-        CeedCallBackend(CeedElemRestrictionDestroy(&rstr_points));
-        CeedCallBackend(CeedFree(&points_per_elem));
-      }
     }
 
     // Get context data
@@ -1111,28 +1065,6 @@ static int CeedOperatorAssembleSingleAtPoints_Cuda_gen(CeedOperator op, CeedInt 
       CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &vec));
       CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_DEVICE, &data->points.coords));
       CeedCallBackend(CeedVectorDestroy(&vec));
-
-      // Points per elem
-      if (num_elem != data->points.num_elem) {
-        CeedInt            *points_per_elem;
-        const CeedInt       num_bytes   = num_elem * sizeof(CeedInt);
-        CeedElemRestriction rstr_points = NULL;
-
-        data->points.num_elem = num_elem;
-        CeedCallBackend(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-        CeedCallBackend(CeedCalloc(num_elem, &points_per_elem));
-        for (CeedInt e = 0; e < num_elem; e++) {
-          CeedInt num_points_elem;
-
-          CeedCallBackend(CeedElemRestrictionGetNumPointsInElement(rstr_points, e, &num_points_elem));
-          points_per_elem[e] = num_points_elem;
-        }
-        if (data->points.num_per_elem) CeedCallCuda(ceed, cudaFree((void **)data->points.num_per_elem));
-        CeedCallCuda(ceed, cudaMalloc((void **)&data->points.num_per_elem, num_bytes));
-        CeedCallCuda(ceed, cudaMemcpy((void *)data->points.num_per_elem, points_per_elem, num_bytes, cudaMemcpyHostToDevice));
-        CeedCallBackend(CeedElemRestrictionDestroy(&rstr_points));
-        CeedCallBackend(CeedFree(&points_per_elem));
-      }
     }
 
     // Get context data
