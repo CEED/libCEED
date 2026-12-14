@@ -7,8 +7,6 @@
 
 /// @file
 /// Internal header for HIP shared memory tensor product basis templates
-#pragma once
-
 #include <ceed/types.h>
 
 //------------------------------------------------------------------------------
