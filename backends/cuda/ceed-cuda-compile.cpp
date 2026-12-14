@@ -347,6 +347,24 @@ static inline int CeedJitGetAdditionalOpts_Ceed(Ceed ceed, const char ***opts, i
     CeedCallBackend(CeedRestoreJitDefines(ceed, &jit_defines));
     opts_count += num_jit_defines;
   }
+  // User flags, last so that they take precedence
+  {
+    const char *jit_flags;
+
+    CeedCallBackend(CeedGetCudaJitFlags(ceed, &jit_flags));
+    if (jit_flags) {
+      std::istringstream flags_stream(jit_flags);
+      std::string        flag;
+
+      // NVRTC requires each flag to be a separate option
+      // Note: flags are split on whitespace, so quoted arguments and escaped spaces are not supported
+      while (flags_stream >> flag) {
+        CeedCallBackend(CeedRealloc(opts_count + 1, opts));
+        CeedCallBackend(CeedStringAllocCopy(flag.c_str(), (char **)&(*opts)[opts_count]));
+        opts_count++;
+      }
+    }
+  }
   *num_opts = opts_count;
   return CEED_ERROR_SUCCESS;
 }
