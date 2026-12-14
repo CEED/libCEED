@@ -79,7 +79,6 @@ static int CeedOperatorDestroy_Hip_gen(CeedOperator op) {
   if (impl->module_assemble_full) CeedCallHip(ceed, hipModuleUnload(impl->module_assemble_full));
   if (impl->module_assemble_diagonal) CeedCallHip(ceed, hipModuleUnload(impl->module_assemble_diagonal));
   if (impl->module_assemble_qfunction) CeedCallHip(ceed, hipModuleUnload(impl->module_assemble_qfunction));
-  if (impl->points.num_per_elem) CeedCallHip(ceed, hipFree((void **)impl->points.num_per_elem));
   CeedCallBackend(CeedFree(&impl));
   CeedCallBackend(CeedDestroy(&ceed));
   return CEED_ERROR_SUCCESS;
@@ -159,34 +158,11 @@ static int CeedOperatorApplyAddCore_Hip_gen(CeedOperator op, hipStream_t stream,
   // Point coordinates, if needed
   CeedCallBackend(CeedOperatorIsAtPoints(op, &is_at_points));
   if (is_at_points) {
-    // Coords
     CeedVector vec;
 
     CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &vec));
     CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_DEVICE, &data->points.coords));
     CeedCallBackend(CeedVectorDestroy(&vec));
-
-    // Points per elem
-    if (num_elem != data->points.num_elem) {
-      CeedInt            *points_per_elem;
-      const CeedInt       num_bytes   = num_elem * sizeof(CeedInt);
-      CeedElemRestriction rstr_points = NULL;
-
-      data->points.num_elem = num_elem;
-      CeedCallBackend(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-      CeedCallBackend(CeedCalloc(num_elem, &points_per_elem));
-      for (CeedInt e = 0; e < num_elem; e++) {
-        CeedInt num_points_elem;
-
-        CeedCallBackend(CeedElemRestrictionGetNumPointsInElement(rstr_points, e, &num_points_elem));
-        points_per_elem[e] = num_points_elem;
-      }
-      if (data->points.num_per_elem) CeedCallHip(ceed, hipFree((void **)data->points.num_per_elem));
-      CeedCallHip(ceed, hipMalloc((void **)&data->points.num_per_elem, num_bytes));
-      CeedCallHip(ceed, hipMemcpy((void *)data->points.num_per_elem, points_per_elem, num_bytes, hipMemcpyHostToDevice));
-      CeedCallBackend(CeedElemRestrictionDestroy(&rstr_points));
-      CeedCallBackend(CeedFree(&points_per_elem));
-    }
   }
 
   // Get context data
@@ -629,28 +605,6 @@ static int CeedOperatorLinearAssembleAddDiagonalAtPoints_Hip_gen(CeedOperator op
       CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &vec));
       CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_DEVICE, &data->points.coords));
       CeedCallBackend(CeedVectorDestroy(&vec));
-
-      // Points per elem
-      if (num_elem != data->points.num_elem) {
-        CeedInt            *points_per_elem;
-        const CeedInt       num_bytes   = num_elem * sizeof(CeedInt);
-        CeedElemRestriction rstr_points = NULL;
-
-        data->points.num_elem = num_elem;
-        CeedCallBackend(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-        CeedCallBackend(CeedCalloc(num_elem, &points_per_elem));
-        for (CeedInt e = 0; e < num_elem; e++) {
-          CeedInt num_points_elem;
-
-          CeedCallBackend(CeedElemRestrictionGetNumPointsInElement(rstr_points, e, &num_points_elem));
-          points_per_elem[e] = num_points_elem;
-        }
-        if (data->points.num_per_elem) CeedCallHip(ceed, hipFree((void **)data->points.num_per_elem));
-        CeedCallHip(ceed, hipMalloc((void **)&data->points.num_per_elem, num_bytes));
-        CeedCallHip(ceed, hipMemcpy((void *)data->points.num_per_elem, points_per_elem, num_bytes, hipMemcpyHostToDevice));
-        CeedCallBackend(CeedElemRestrictionDestroy(&rstr_points));
-        CeedCallBackend(CeedFree(&points_per_elem));
-      }
     }
 
     // Get context data
@@ -809,28 +763,6 @@ static int CeedOperatorAssembleSingleAtPoints_Hip_gen(CeedOperator op, CeedInt o
       CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &vec));
       CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_DEVICE, &data->points.coords));
       CeedCallBackend(CeedVectorDestroy(&vec));
-
-      // Points per elem
-      if (num_elem != data->points.num_elem) {
-        CeedInt            *points_per_elem;
-        const CeedInt       num_bytes   = num_elem * sizeof(CeedInt);
-        CeedElemRestriction rstr_points = NULL;
-
-        data->points.num_elem = num_elem;
-        CeedCallBackend(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-        CeedCallBackend(CeedCalloc(num_elem, &points_per_elem));
-        for (CeedInt e = 0; e < num_elem; e++) {
-          CeedInt num_points_elem;
-
-          CeedCallBackend(CeedElemRestrictionGetNumPointsInElement(rstr_points, e, &num_points_elem));
-          points_per_elem[e] = num_points_elem;
-        }
-        if (data->points.num_per_elem) CeedCallHip(ceed, hipFree((void **)data->points.num_per_elem));
-        CeedCallHip(ceed, hipMalloc((void **)&data->points.num_per_elem, num_bytes));
-        CeedCallHip(ceed, hipMemcpy((void *)data->points.num_per_elem, points_per_elem, num_bytes, hipMemcpyHostToDevice));
-        CeedCallBackend(CeedElemRestrictionDestroy(&rstr_points));
-        CeedCallBackend(CeedFree(&points_per_elem));
-      }
     }
 
     // Get context data
