@@ -344,11 +344,11 @@ static int CeedBasisApplyAtPointsCore_Cuda_shared(CeedBasis basis, bool apply_ad
   }
 
   // Build kernels if needed
-  if (data->num_points != max_num_points) {
+  if (data->max_num_points != max_num_points) {
     CeedInt P_1d;
 
     CeedCallBackend(CeedBasisGetNumNodes1D(basis, &P_1d));
-    data->num_points = max_num_points;
+    data->max_num_points = max_num_points;
 
     // -- Create interp matrix to Chebyshev coefficients
     if (!data->d_chebyshev_interp_1d) {

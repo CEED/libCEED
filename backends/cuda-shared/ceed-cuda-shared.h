@@ -20,7 +20,7 @@ typedef struct {
   CUfunction  GradTransposeAdd;
   CUfunction  Weight;
   CUmodule    moduleAtPoints;
-  CeedInt     num_points;
+  CeedInt     max_num_points;
   CeedInt     point_block_x;
   CeedInt     point_block_y;
   CeedInt     point_elems_per_block;
