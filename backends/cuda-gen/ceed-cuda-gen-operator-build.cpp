@@ -3555,8 +3555,8 @@ extern "C" int CeedOperatorBuildKernelLinearAssembleQFunction_Cuda_gen(CeedOpera
     const CeedInt T_1d            = CeedIntMax(is_all_tensor ? Q_1d : Q, data->max_P_1d);
 
     data->thread_1d = T_1d;
-    CeedCallBackend(CeedTryCompile_Cuda(ceed, code.str().c_str(), (std::string("operator_assembly_") + qfunction_name).c_str(), &is_compile_good,
-                                        &data->module_assemble_qfunction, 1, "OP_T_1D", T_1d));
+    CeedCallBackend(CeedTryCompile_Cuda(ceed, code.str().c_str(), operator_name.c_str(), &is_compile_good, &data->module_assemble_qfunction, 1,
+                                        "OP_T_1D", T_1d));
     if (is_compile_good) {
       *is_good_build = true;
       CeedCallBackend(CeedGetKernel_Cuda(ceed, data->module_assemble_qfunction, operator_name.c_str(), &data->assemble_qfunction));
