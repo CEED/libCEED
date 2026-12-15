@@ -930,11 +930,12 @@ static int CeedOperatorLinearAssembleAddDiagonalAtPoints_Cuda_gen(CeedOperator o
                                          cuda_data->device_prop.maxThreadsDim[2], cuda_data->device_prop.warpSize, block, &grid));
     }
     const CeedInt slice_per_elem        = (data->dim > 1 ? (data->thread_1d * data->thread_1d) : data->thread_1d) + (block[2] > 1 ? 1 : 0);
-    const CeedInt per_elem_shared_bytes = (slice_per_elem + data->shared_mem_per_elem) * sizeof(CeedScalar);
+    const CeedInt shared_cheb_per_elem  = data->shared_mem_per_elem_assemble_diagonal;
+    const CeedInt per_elem_shared_bytes = (slice_per_elem + shared_cheb_per_elem) * sizeof(CeedScalar);
     const CeedInt max_shared_bytes =
         cuda_data->device_prop.sharedMemPerBlock > 4096 ? cuda_data->device_prop.sharedMemPerBlock - 4096 : cuda_data->device_prop.sharedMemPerBlock;
 
-    if ((data->shared_mem_per_elem > 0 || data->point_block_x > 0) && block[2] * per_elem_shared_bytes > max_shared_bytes) {
+    if ((shared_cheb_per_elem > 0 || data->point_block_x > 0) && block[2] * per_elem_shared_bytes > max_shared_bytes) {
       block[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
       grid     = CeedDivUpInt(num_elem, block[2]);
     }
@@ -1089,11 +1090,12 @@ static int CeedOperatorAssembleSingleAtPoints_Cuda_gen(CeedOperator op, CeedInt 
                                          cuda_data->device_prop.maxThreadsDim[2], cuda_data->device_prop.warpSize, block, &grid));
     }
     const CeedInt slice_per_elem        = (data->dim > 1 ? (data->thread_1d * data->thread_1d) : data->thread_1d) + (block[2] > 1 ? 1 : 0);
-    const CeedInt per_elem_shared_bytes = (slice_per_elem + data->shared_mem_per_elem) * sizeof(CeedScalar);
+    const CeedInt shared_cheb_per_elem  = data->shared_mem_per_elem_assemble_full;
+    const CeedInt per_elem_shared_bytes = (slice_per_elem + shared_cheb_per_elem) * sizeof(CeedScalar);
     const CeedInt max_shared_bytes =
         cuda_data->device_prop.sharedMemPerBlock > 4096 ? cuda_data->device_prop.sharedMemPerBlock - 4096 : cuda_data->device_prop.sharedMemPerBlock;
 
-    if ((data->shared_mem_per_elem > 0 || data->point_block_x > 0) && block[2] * per_elem_shared_bytes > max_shared_bytes) {
+    if ((shared_cheb_per_elem > 0 || data->point_block_x > 0) && block[2] * per_elem_shared_bytes > max_shared_bytes) {
       block[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
       grid     = CeedDivUpInt(num_elem, block[2]);
     }

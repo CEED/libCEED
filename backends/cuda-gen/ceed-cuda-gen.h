@@ -19,7 +19,7 @@ typedef struct {
   CeedInt        max_P_1d;
   CeedInt        thread_1d;
   CeedInt        point_block_x, point_block_y;
-  CeedInt        shared_mem_per_elem;
+  CeedInt        shared_mem_per_elem, shared_mem_per_elem_assemble_diagonal, shared_mem_per_elem_assemble_full;
   CUmodule       module, module_assemble_full, module_assemble_diagonal, module_assemble_qfunction;
   CUfunction     op, assemble_full, assemble_diagonal, assemble_qfunction;
   FieldsInt_Cuda indices;

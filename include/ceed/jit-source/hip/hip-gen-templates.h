@@ -118,6 +118,17 @@ inline __device__ void WriteLVecStandard1d_Single(SharedData_Hip &data, const Ce
   }
 }
 
+template <int COMP_STRIDE, int P_1D>
+inline __device__ void WriteLVecStandard1d_SingleComp(SharedData_Hip &data, const CeedInt elem, const CeedInt target_node, const CeedInt target_comp,
+                                                      const CeedInt *__restrict__ indices, const CeedScalar *__restrict__ r_v,
+                                                      CeedScalar *__restrict__ d_v) {
+  if (data.t_id_x == target_node) {
+    const CeedInt ind = indices[target_node + elem * P_1D];
+
+    atomicAdd(&d_v[ind + COMP_STRIDE * target_comp], r_v[0]);
+  }
+}
+
 template <int NUM_COMP, int P_1D, int STRIDES_NODE, int STRIDES_COMP, int STRIDES_ELEM>
 inline __device__ void WriteLVecStrided1d_Single(SharedData_Hip &data, const CeedInt elem, const CeedInt n, const CeedScalar *__restrict__ r_v,
                                                  CeedScalar *__restrict__ d_v) {
@@ -128,6 +139,16 @@ inline __device__ void WriteLVecStrided1d_Single(SharedData_Hip &data, const Cee
     const CeedInt ind = target_node * STRIDES_NODE + elem * STRIDES_ELEM + target_comp * STRIDES_COMP;
 
     atomicAdd(&d_v[ind], r_v[target_comp]);
+  }
+}
+
+template <int P_1D, int STRIDES_NODE, int STRIDES_COMP, int STRIDES_ELEM>
+inline __device__ void WriteLVecStrided1d_SingleComp(SharedData_Hip &data, const CeedInt elem, const CeedInt target_node, const CeedInt target_comp,
+                                                     const CeedScalar *__restrict__ r_v, CeedScalar *__restrict__ d_v) {
+  if (data.t_id_x == target_node) {
+    const CeedInt ind = target_node * STRIDES_NODE + elem * STRIDES_ELEM + target_comp * STRIDES_COMP;
+
+    atomicAdd(&d_v[ind], r_v[0]);
   }
 }
 
@@ -253,6 +274,21 @@ inline __device__ void WriteLVecStandard2d_Single(SharedData_Hip &data, const Ce
   }
 }
 
+template <int COMP_STRIDE, int P_1D>
+inline __device__ void WriteLVecStandard2d_SingleComp(SharedData_Hip &data, const CeedInt elem, const CeedInt target_node, const CeedInt target_comp,
+                                                      const CeedInt *__restrict__ indices, const CeedScalar *__restrict__ r_v,
+                                                      CeedScalar *__restrict__ d_v) {
+  const CeedInt target_node_x = target_node % P_1D;
+  const CeedInt target_node_y = target_node / P_1D;
+
+  if (data.t_id_x == target_node_x && data.t_id_y == target_node_y) {
+    const CeedInt node = data.t_id_x + data.t_id_y * P_1D;
+    const CeedInt ind  = indices[node + elem * P_1D * P_1D];
+
+    atomicAdd(&d_v[ind + COMP_STRIDE * target_comp], r_v[0]);
+  }
+}
+
 template <int NUM_COMP, int P_1D, int STRIDES_NODE, int STRIDES_COMP, int STRIDES_ELEM>
 inline __device__ void WriteLVecStrided2d_Single(SharedData_Hip &data, const CeedInt elem, const CeedInt n, const CeedScalar *__restrict__ r_v,
                                                  CeedScalar *__restrict__ d_v) {
@@ -265,6 +301,20 @@ inline __device__ void WriteLVecStrided2d_Single(SharedData_Hip &data, const Cee
     const CeedInt ind  = node * STRIDES_NODE + elem * STRIDES_ELEM + target_comp * STRIDES_COMP;
 
     atomicAdd(&d_v[ind], r_v[target_comp]);
+  }
+}
+
+template <int P_1D, int STRIDES_NODE, int STRIDES_COMP, int STRIDES_ELEM>
+inline __device__ void WriteLVecStrided2d_SingleComp(SharedData_Hip &data, const CeedInt elem, const CeedInt target_node, const CeedInt target_comp,
+                                                     const CeedScalar *__restrict__ r_v, CeedScalar *__restrict__ d_v) {
+  const CeedInt target_node_x = target_node % P_1D;
+  const CeedInt target_node_y = target_node / P_1D;
+
+  if (data.t_id_x == target_node_x && data.t_id_y == target_node_y) {
+    const CeedInt node = data.t_id_x + data.t_id_y * P_1D;
+    const CeedInt ind  = node * STRIDES_NODE + elem * STRIDES_ELEM + target_comp * STRIDES_COMP;
+
+    atomicAdd(&d_v[ind], r_v[0]);
   }
 }
 
@@ -431,6 +481,22 @@ inline __device__ void WriteLVecStandard3d_Single(SharedData_Hip &data, const Ce
   }
 }
 
+template <int COMP_STRIDE, int P_1D>
+inline __device__ void WriteLVecStandard3d_SingleComp(SharedData_Hip &data, const CeedInt elem, const CeedInt target_node, const CeedInt target_comp,
+                                                      const CeedInt *__restrict__ indices, const CeedScalar *__restrict__ r_v,
+                                                      CeedScalar *__restrict__ d_v) {
+  const CeedInt target_node_x = target_node % P_1D;
+  const CeedInt target_node_y = (target_node / P_1D) % P_1D;
+  const CeedInt target_node_z = target_node / (P_1D * P_1D);
+
+  if (data.t_id_x == target_node_x && data.t_id_y == target_node_y) {
+    const CeedInt node = data.t_id_x + data.t_id_y * P_1D + target_node_z * P_1D * P_1D;
+    const CeedInt ind  = indices[node + elem * P_1D * P_1D * P_1D];
+
+    atomicAdd(&d_v[ind + COMP_STRIDE * target_comp], r_v[target_node_z]);
+  }
+}
+
 template <int NUM_COMP, int P_1D, int STRIDES_NODE, int STRIDES_COMP, int STRIDES_ELEM>
 inline __device__ void WriteLVecStrided3d_Single(SharedData_Hip &data, const CeedInt elem, const CeedInt n, const CeedScalar *__restrict__ r_v,
                                                  CeedScalar *__restrict__ d_v) {
@@ -444,6 +510,21 @@ inline __device__ void WriteLVecStrided3d_Single(SharedData_Hip &data, const Cee
     const CeedInt ind  = node * STRIDES_NODE + elem * STRIDES_ELEM + target_comp * STRIDES_COMP;
 
     atomicAdd(&d_v[ind], r_v[target_node_z + target_comp * P_1D]);
+  }
+}
+
+template <int P_1D, int STRIDES_NODE, int STRIDES_COMP, int STRIDES_ELEM>
+inline __device__ void WriteLVecStrided3d_SingleComp(SharedData_Hip &data, const CeedInt elem, const CeedInt target_node, const CeedInt target_comp,
+                                                     const CeedScalar *__restrict__ r_v, CeedScalar *__restrict__ d_v) {
+  const CeedInt target_node_x = target_node % P_1D;
+  const CeedInt target_node_y = (target_node / P_1D) % P_1D;
+  const CeedInt target_node_z = target_node / (P_1D * P_1D);
+
+  if (data.t_id_x == target_node_x && data.t_id_y == target_node_y) {
+    const CeedInt node = data.t_id_x + data.t_id_y * P_1D + target_node_z * P_1D * P_1D;
+    const CeedInt ind  = node * STRIDES_NODE + elem * STRIDES_ELEM + target_comp * STRIDES_COMP;
+
+    atomicAdd(&d_v[ind], r_v[target_node_z]);
   }
 }
 
