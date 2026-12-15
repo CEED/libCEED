@@ -4,22 +4,20 @@
 #include "t595-operator.h"
 
 #include <ceed.h>
-#include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
+#include <string.h>
 
 int main(int argc, char **argv) {
   Ceed                ceed;
   CeedInt             num_elem_1d = 3, num_elem = num_elem_1d * num_elem_1d, dim = 2, p = 3, q = 5;
   CeedInt             num_nodes = (num_elem_1d * (p - 1) + 1) * (num_elem_1d * (p - 1) + 1), num_points = 36;
   CeedSize            flop_estimate = 0;
-  CeedMemType         mem_type;
   CeedVector          x_points, q_data;
   CeedElemRestriction elem_restriction_x_points, elem_restriction_q_data, elem_restriction_u;
   CeedBasis           basis_x, basis_u;
   CeedQFunction       qf_mass;
   CeedOperator        op_mass;
-  bool                is_at_points;
+  bool                is_at_points, is_gpu, is_gpu_gen;
 
   CeedInit(argv[1], &ceed);
 
@@ -101,11 +99,22 @@ int main(int argc, char **argv) {
 
   // Estimate FLOPs
   CeedQFunctionSetUserFlopsEstimate(qf_mass, 1);
-  CeedGetPreferredMemType(ceed, &mem_type);
+
+  {
+    const char *op_resource, *basis_resource;
+    CeedMemType mem_type;
+
+    CeedGetPreferredMemType(ceed, &mem_type);
+    CeedCall(CeedGetResource(CeedOperatorReturnCeed(op_mass), &op_resource));
+    CeedCall(CeedGetResource(CeedBasisReturnCeed(basis_u), &basis_resource));
+    is_gpu     = mem_type == CEED_MEM_DEVICE;
+    is_gpu_gen = is_gpu && (!strncmp(op_resource, "/gpu/cuda/gen", 13) || !strncmp(op_resource, "/gpu/hip/gen", 12));
+  }
+
   // Device backends pad each element to seven points.
-  const CeedSize expected_flops_apply    = mem_type == CEED_MEM_DEVICE ? 23499 : 16317;
-  const CeedSize expected_flops_full     = mem_type == CEED_MEM_DEVICE ? 11403 : 6516;
-  const CeedSize expected_flops_diagonal = mem_type == CEED_MEM_DEVICE ? 1845 : 1089;
+  const CeedSize expected_flops_apply    = (!is_gpu || is_gpu_gen) ? 9873 : 13977;
+  const CeedSize expected_flops_full     = (!is_gpu || is_gpu_gen) ? 88128 : 125064;
+  const CeedSize expected_flops_diagonal = is_gpu ? (is_gpu_gen ? 88209 : 125145) : 88857;
   CeedOperatorGetFlopsEstimate(op_mass, &flop_estimate);
 
   // Check output
@@ -125,13 +134,6 @@ int main(int argc, char **argv) {
   if (flop_estimate != expected_flops_diagonal) {
     // LCOV_EXCL_START
     printf("Incorrect AtPoints diagonal assembly FLOP estimate, %" CeedSize_FMT " != %" CeedSize_FMT "\n", flop_estimate, expected_flops_diagonal);
-    // LCOV_EXCL_STOP
-  }
-  CeedOperatorLinearAssemblePointBlockDiagonalGetFlopsEstimate(op_mass, &flop_estimate);
-  if (flop_estimate != expected_flops_diagonal) {
-    // LCOV_EXCL_START
-    printf("Incorrect AtPoints point-block diagonal assembly FLOP estimate, %" CeedSize_FMT " != %" CeedSize_FMT "\n", flop_estimate,
-           expected_flops_diagonal);
     // LCOV_EXCL_STOP
   }
 

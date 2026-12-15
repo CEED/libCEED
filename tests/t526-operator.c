@@ -126,7 +126,7 @@ int main(int argc, char **argv) {
   CeedOperatorGetFlopsEstimate(op_mass, &flop_estimate);
 
   // Check FLOP estimate
-  if (flop_estimate != 3042) printf("Incorrect FLOP estimate computed, %" CeedSize_FMT " != 3042\n", flop_estimate);
+  if (flop_estimate != 2514) printf("Incorrect FLOP estimate computed, %" CeedSize_FMT " != 3042\n", flop_estimate);
 
   // Check assembly FLOP estimates with stale QFunction data. Repeating the query must not update it.
   CeedOperatorLinearAssembleGetFlopsEstimate(op_mass, &flop_estimate);

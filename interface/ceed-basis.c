@@ -1057,6 +1057,10 @@ int CeedBasisGetFlopsEstimate(CeedBasis basis, CeedTransposeMode t_mode, CeedEva
                               CeedSize *flops) {
   bool is_tensor;
 
+  *flops = 0;
+  if (basis == CEED_BASIS_NONE || eval_mode == CEED_EVAL_NONE) {
+    return CEED_ERROR_SUCCESS;
+  }
   CeedCall(CeedBasisIsTensor(basis, &is_tensor));
   CeedCheck(!is_at_points || is_tensor, CeedBasisReturnCeed(basis), CEED_ERROR_INCOMPATIBLE, "Can only evaluate tensor-product bases at points");
   if (is_tensor) {
@@ -1066,73 +1070,107 @@ int CeedBasisGetFlopsEstimate(CeedBasis basis, CeedTransposeMode t_mode, CeedEva
     CeedCall(CeedBasisGetNumComponents(basis, &num_comp));
     CeedCall(CeedBasisGetNumNodes1D(basis, &P_1d));
     CeedCall(CeedBasisGetNumQuadraturePoints1D(basis, &Q_1d));
-    if (t_mode == CEED_TRANSPOSE) {
-      P_1d = Q_1d;
-      Q_1d = P_1d;
-    }
-    CeedInt tensor_flops = 0, pre = num_comp * CeedIntPow(P_1d, dim - 1), post = 1;
+    const CeedInt P_1d_in      = (t_mode == CEED_TRANSPOSE) ? Q_1d : P_1d;
+    const CeedInt Q_1d_out     = (t_mode == CEED_TRANSPOSE) ? P_1d : Q_1d;
+    CeedInt       tensor_flops = 0, pre = num_comp * CeedIntPow(P_1d_in, dim - 1), post = 1;
 
     for (CeedInt d = 0; d < dim; d++) {
-      tensor_flops += 2 * pre * P_1d * post * Q_1d;
-      pre /= P_1d;
-      post *= Q_1d;
+      tensor_flops += 2 * pre * P_1d_in * post * Q_1d_out;
+      pre /= P_1d_in;
+      post *= Q_1d_out;
     }
     if (is_at_points) {
-      bool is_gpu = false;
+      bool is_gpu = false, is_gpu_shared = false;
 
       {
+        const char *resource;
         CeedMemType mem_type;
 
         CeedCall(CeedGetPreferredMemType(CeedBasisReturnCeed(basis), &mem_type));
-        is_gpu = mem_type == CEED_MEM_DEVICE;
+        CeedCall(CeedGetResource(CeedBasisReturnCeed(basis), &resource));
+        is_gpu        = mem_type == CEED_MEM_DEVICE;
+        is_gpu_shared = !strncmp(resource, "/gpu/cuda/shared", 16) || !strncmp(resource, "/gpu/hip/shared", 15) ||
+                        !strncmp(resource, "/gpu/cuda/gen", 13) || !strncmp(resource, "/gpu/hip/gen", 12);
       }
 
-      CeedInt chebyshev_flops = (Q_1d - 2) * 3 + 1, d_chebyshev_flops = (Q_1d - 2) * 8 + 1;
-      CeedInt point_tensor_flops = 0, pre = CeedIntPow(Q_1d, dim - 1), post = 1;
+      CeedInt point_tensor_flops = 0, pre = CeedIntPow(Q_1d, dim - 1);
 
       for (CeedInt d = 0; d < dim; d++) {
-        point_tensor_flops += 2 * pre * Q_1d * post * 1;
-        pre /= P_1d;
-        post *= Q_1d;
+        point_tensor_flops += 2 * pre * Q_1d;
+        pre /= Q_1d;
       }
+      const CeedInt interp_point_flops = (t_mode == CEED_TRANSPOSE) ? (CeedIntPow(Q_1d, dim) + point_tensor_flops / 2) : point_tensor_flops;
+      const CeedInt chebyshev_flops    = 3 * (Q_1d - 2);
+      const CeedInt d_chebyshev_flops  = 1 + (Q_1d - 2) + 3 * CeedIntMax(Q_1d - 3, 0);
 
-      switch (eval_mode) {
-        case CEED_EVAL_NONE:
-          *flops = 0;
-          break;
-        case CEED_EVAL_INTERP: {
-          *flops = tensor_flops + num_points * num_comp * (point_tensor_flops + (t_mode == CEED_TRANSPOSE ? CeedIntPow(Q_1d, dim) : 0));
-          if (dim == 3 && is_gpu) {
-            *flops += num_points * Q_1d *
-                      (chebyshev_flops + num_comp * (2 * chebyshev_flops + 2 * Q_1d * Q_1d + (t_mode == CEED_TRANSPOSE ? 2 * Q_1d + 1 : 3 * Q_1d)));
-          } else {
-            *flops += num_points * (is_gpu ? num_comp : 1) * dim * chebyshev_flops;
+      if (is_gpu_shared) {
+        switch (eval_mode) {
+          case CEED_EVAL_NONE:
+            *flops = 0;
+            break;
+          case CEED_EVAL_INTERP: {
+            *flops = tensor_flops + (CeedSize)num_points * (dim * chebyshev_flops + (CeedSize)num_comp * interp_point_flops);
+            break;
           }
-          break;
-        }
-        case CEED_EVAL_GRAD: {
-          *flops = tensor_flops + num_points * num_comp * (point_tensor_flops + (t_mode == CEED_TRANSPOSE ? CeedIntPow(Q_1d, dim) : 0));
-          if (dim == 3 && is_gpu) {
-            CeedInt inner_flops =
-                dim * (2 * Q_1d * Q_1d + (t_mode == CEED_TRANSPOSE ? 2 : 3) * Q_1d) + (dim - 1) * (2 * chebyshev_flops + d_chebyshev_flops);
+          case CEED_EVAL_GRAD: {
+            const CeedInt cheb_grad_flops  = (dim == 1) ? d_chebyshev_flops : dim * (chebyshev_flops + d_chebyshev_flops);
+            CeedInt       grad_point_flops = 0;
 
-            *flops += num_points * Q_1d * (chebyshev_flops + d_chebyshev_flops + num_comp * (inner_flops + (t_mode == CEED_TRANSPOSE ? 1 : 0)));
-          } else {
-            *flops += num_points * (is_gpu ? num_comp : 1) * dim * (d_chebyshev_flops + (dim - 1) * chebyshev_flops);
+            if (t_mode == CEED_NOTRANSPOSE) {
+              if (dim == 1)
+                grad_point_flops = 2 * Q_1d;
+              else if (dim == 2)
+                grad_point_flops = 4 * Q_1d * Q_1d + 4 * Q_1d;
+              else
+                grad_point_flops = 4 * Q_1d * Q_1d * Q_1d + 6 * Q_1d * Q_1d + 6 * Q_1d;
+            } else {
+              if (dim == 1)
+                grad_point_flops = 2 * Q_1d;
+              else if (dim == 2)
+                grad_point_flops = 4 * Q_1d * Q_1d + 2 * Q_1d;
+              else
+                grad_point_flops = 4 * Q_1d * Q_1d * Q_1d + 4 * Q_1d * Q_1d + 3 * Q_1d;
+            }
+            *flops = tensor_flops + (CeedSize)num_points * (cheb_grad_flops + (CeedSize)num_comp * grad_point_flops);
+            break;
           }
-          break;
+          case CEED_EVAL_DIV:
+          case CEED_EVAL_CURL: {
+            // LCOV_EXCL_START
+            return CeedError(CeedBasisReturnCeed(basis), CEED_ERROR_INCOMPATIBLE, "Tensor basis evaluation for %s not supported at points",
+                             CeedEvalModes[eval_mode]);
+            break;
+            // LCOV_EXCL_STOP
+          }
+          case CEED_EVAL_WEIGHT:
+            *flops = num_points;
+            break;
         }
-        case CEED_EVAL_DIV:
-        case CEED_EVAL_CURL: {
-          // LCOV_EXCL_START
-          return CeedError(CeedBasisReturnCeed(basis), CEED_ERROR_INCOMPATIBLE, "Tensor basis evaluation for %s not supported at points",
-                           CeedEvalModes[eval_mode]);
-          break;
-          // LCOV_EXCL_STOP
+      } else {
+        switch (eval_mode) {
+          case CEED_EVAL_NONE:
+            *flops = 0;
+            break;
+          case CEED_EVAL_INTERP:
+            *flops =
+                tensor_flops + (CeedSize)num_points * ((is_gpu ? num_comp : 1) * dim * chebyshev_flops + (CeedSize)num_comp * interp_point_flops);
+            break;
+          case CEED_EVAL_GRAD:
+            *flops = tensor_flops + (CeedSize)num_points * ((is_gpu ? num_comp : 1) * dim * (d_chebyshev_flops + (dim - 1) * chebyshev_flops) +
+                                                            (CeedSize)num_comp * dim * interp_point_flops);
+            break;
+          case CEED_EVAL_DIV:
+          case CEED_EVAL_CURL: {
+            // LCOV_EXCL_START
+            return CeedError(CeedBasisReturnCeed(basis), CEED_ERROR_INCOMPATIBLE, "Tensor basis evaluation for %s not supported at points",
+                             CeedEvalModes[eval_mode]);
+            break;
+            // LCOV_EXCL_STOP
+          }
+          case CEED_EVAL_WEIGHT:
+            *flops = num_points;
+            break;
         }
-        case CEED_EVAL_WEIGHT:
-          *flops = num_points;
-          break;
       }
     } else {
       switch (eval_mode) {
@@ -1174,7 +1212,7 @@ int CeedBasisGetFlopsEstimate(CeedBasis basis, CeedTransposeMode t_mode, CeedEva
       case CEED_EVAL_GRAD:
       case CEED_EVAL_DIV:
       case CEED_EVAL_CURL:
-        *flops = num_nodes * num_qpts * num_comp * q_comp;
+        *flops = (CeedSize)num_nodes * num_qpts * num_comp * q_comp;
         break;
       case CEED_EVAL_WEIGHT:
         *flops = 0;
