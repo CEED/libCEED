@@ -68,18 +68,16 @@ static int CeedChebyshevPolynomialsAtPoint(CeedScalar x, CeedInt n, CeedScalar *
 static int CeedChebyshevDerivativeAtPoint(CeedScalar x, CeedInt n, CeedScalar *chebyshev_dx) {
   // Note, these are Chebyshev polynomials of the 2nd kind, used for derivatives
   // See e.g. https://en.wikipedia.org/wiki/Chebyshev_polynomials#Differentiation_and_integration for the recurrence
-  CeedScalar chebyshev_x[3];
+  CeedScalar chebyshev_x[2];
 
-  chebyshev_x[1]  = 1.0;
-  chebyshev_x[2]  = 2 * x;
+  chebyshev_x[0]  = 1.0;
+  chebyshev_x[1]  = 2 * x;
   chebyshev_dx[0] = 0.0;
   chebyshev_dx[1] = 1.0;
   for (CeedInt i = 2; i < n; i++) {
     // dT_i/dx = i * dU_{i-1}/dx
-    chebyshev_x[0]  = chebyshev_x[1];
-    chebyshev_x[1]  = chebyshev_x[2];
-    chebyshev_dx[i] = i * chebyshev_x[1];
-    chebyshev_x[2]  = 2 * x * chebyshev_x[1] - chebyshev_x[0];
+    chebyshev_dx[i] = i * chebyshev_x[(i + 1) % 2];
+    if (i < n - 1) chebyshev_x[i % 2] = (CeedScalar)2.0 * x * chebyshev_x[(i + 1) % 2] - chebyshev_x[i % 2];
   }
   return CEED_ERROR_SUCCESS;
 }
