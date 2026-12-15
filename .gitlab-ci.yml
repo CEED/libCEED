@@ -271,7 +271,7 @@ noether-rust-qfunctions:
     #    Note: PETSC_DIR is set by default in GitLab runner env, unsetting to isolate core tests
     - export PETSC_DIR= PETSC_ARCH=
     - make -k -j$((NPROC_GPU / NPROC_POOL)) JUNIT_BATCH="rust-qfunction" junit search=rustqfunction
-    - make clean-cache
+    - make clean
     - export CEED_CUDA_CLANG_CXX=
     # Need clang++ to resolve to clang++-22, since clang++-21 doesn't support CUDA 13
     - export PATH=/usr/lib/llvm-22/bin:$PATH
