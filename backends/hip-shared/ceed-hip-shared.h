@@ -20,7 +20,11 @@ typedef struct {
   hipFunction_t GradTransposeAdd;
   hipFunction_t Weight;
   hipModule_t   moduleAtPoints;
-  CeedInt       num_points;
+  CeedInt       max_num_points;
+  CeedInt       point_block_x;
+  CeedInt       point_block_y;
+  CeedInt       point_elems_per_block;
+  CeedInt       point_thread_1d;
   hipFunction_t InterpAtPoints;
   hipFunction_t InterpTransposeAtPoints;
   hipFunction_t InterpTransposeAddAtPoints;

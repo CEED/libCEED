@@ -24,8 +24,6 @@ typedef struct {
 } FieldsInt_Hip;
 
 typedef struct {
-  CeedInt           num_elem;
-  const CeedInt    *num_per_elem;
   const CeedInt    *indices;
   const CeedScalar *coords;
 } Points_Hip;

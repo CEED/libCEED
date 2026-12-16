@@ -2380,6 +2380,429 @@ int CeedOperatorLinearAssembleQFunctionBuildOrUpdate(CeedOperator op, CeedVector
   return CEED_ERROR_SUCCESS;
 }
 
+static inline CeedInt CeedBasisAtPointsChebyshevFlops_GpuShared(CeedInt dim, CeedInt Q_1d, CeedEvalMode eval_mode) {
+  const CeedInt chebyshev_flops   = 3 * CeedIntMax(Q_1d - 2, 0);
+  const CeedInt d_chebyshev_flops = 1 + CeedIntMax(Q_1d - 2, 0) + 3 * CeedIntMax(Q_1d - 3, 0);
+
+  if (eval_mode == CEED_EVAL_INTERP) return dim * chebyshev_flops;
+  if (eval_mode == CEED_EVAL_GRAD) return (dim == 1) ? d_chebyshev_flops : dim * (chebyshev_flops + d_chebyshev_flops);
+  return 0;
+}
+
+/**
+  @brief Estimate FLOPs for fused /gpu/[cuda|hip]/gen AtPoints linear assembly (diagonal or full)
+
+  @param[in]  op          `CeedOperator` to estimate FLOPs for
+  @param[in]  is_diagonal Boolean flag indicating diagonal assembly (false for full assembly)
+  @param[out] flops       Address of variable to hold FLOPs estimate
+
+  @return An error code: 0 - success, otherwise - failure
+
+  @ref Developer
+**/
+static int CeedOperatorLinearAssembleAtPointsGetFlopsEstimate_GpuGen(CeedOperator op, bool is_diagonal, CeedSize *flops) {
+  bool                has_in_interp = false, has_in_grad = false, has_out_interp = false, has_out_grad = false;
+  CeedInt             num_elem = 0, num_points = 0, num_input_fields = 0, num_output_fields = 0;
+  CeedInt             active_num_nodes = 0, active_num_comp = 0, max_dim = 0, Q_1d = 0;
+  CeedSize            total_points = 0, num_cols = 0;
+  CeedElemRestriction rstr_points = NULL;
+  CeedQFunction       qf;
+  CeedQFunctionField *qf_input_fields, *qf_output_fields;
+  CeedOperatorField  *op_input_fields, *op_output_fields;
+
+  *flops = 0;
+  CeedCall(CeedOperatorGetNumElements(op, &num_elem));
+  if (num_elem == 0) return CEED_ERROR_SUCCESS;
+  CeedCall(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
+  CeedCall(CeedElemRestrictionGetNumPoints(rstr_points, &num_points));
+  CeedCall(CeedElemRestrictionDestroy(&rstr_points));
+  total_points = num_points;
+
+  CeedCall(CeedOperatorGetQFunction(op, &qf));
+  CeedCall(CeedQFunctionGetFields(qf, &num_input_fields, &qf_input_fields, &num_output_fields, &qf_output_fields));
+  CeedCall(CeedOperatorGetFields(op, NULL, &op_input_fields, NULL, &op_output_fields));
+
+  // Determine active column count (active_num_nodes * active_num_comp)
+  for (CeedInt i = 0; i < num_input_fields; i++) {
+    CeedVector vec;
+
+    CeedCall(CeedOperatorFieldGetVector(op_input_fields[i], &vec));
+    if (vec == CEED_VECTOR_ACTIVE) {
+      CeedBasis           basis;
+      CeedElemRestriction rstr;
+
+      CeedCall(CeedOperatorFieldGetElemRestriction(op_input_fields[i], &rstr));
+      CeedCall(CeedElemRestrictionGetNumComponents(rstr, &active_num_comp));
+      CeedCall(CeedOperatorFieldGetBasis(op_input_fields[i], &basis));
+      if (basis && basis != CEED_BASIS_NONE) {
+        CeedCall(CeedBasisGetNumNodes(basis, &active_num_nodes));
+      } else {
+        CeedCall(CeedElemRestrictionGetElementSize(rstr, &active_num_nodes));
+      }
+      CeedCall(CeedBasisDestroy(&basis));
+      CeedCall(CeedElemRestrictionDestroy(&rstr));
+      CeedCall(CeedVectorDestroy(&vec));
+      break;
+    }
+    CeedCall(CeedVectorDestroy(&vec));
+  }
+  num_cols = (CeedSize)active_num_nodes * active_num_comp;
+
+  // Input fields
+  for (CeedInt i = 0; i < num_input_fields; i++) {
+    bool                is_active = false, reuse_cheb_buffer = false;
+    CeedEvalMode        eval_mode;
+    CeedVector          vec;
+    CeedElemRestriction rstr;
+    CeedBasis           basis;
+
+    CeedCall(CeedOperatorFieldGetVector(op_input_fields[i], &vec));
+    is_active = (vec == CEED_VECTOR_ACTIVE);
+    CeedCall(CeedQFunctionFieldGetEvalMode(qf_input_fields[i], &eval_mode));
+    if (eval_mode == CEED_EVAL_INTERP) has_in_interp = true;
+    if (eval_mode == CEED_EVAL_GRAD) has_in_grad = true;
+
+    CeedCall(CeedOperatorFieldGetElemRestriction(op_input_fields[i], &rstr));
+    CeedCall(CeedOperatorFieldGetBasis(op_input_fields[i], &basis));
+
+    if (!is_active && eval_mode != CEED_EVAL_WEIGHT) {
+      CeedSize rstr_flops;
+
+      CeedCall(CeedElemRestrictionGetFlopsEstimate(rstr, CEED_NOTRANSPOSE, &rstr_flops));
+      *flops += rstr_flops;
+    }
+
+    if (basis && basis != CEED_BASIS_NONE && (eval_mode == CEED_EVAL_INTERP || eval_mode == CEED_EVAL_GRAD)) {
+      CeedInt  dim, num_comp, field_Q_1d;
+      CeedSize basis_flops_0, basis_flops_1, cheb_flops, contraction_flops;
+
+      CeedCall(CeedBasisGetDimension(basis, &dim));
+      CeedCall(CeedBasisGetNumComponents(basis, &num_comp));
+      CeedCall(CeedBasisGetNumQuadraturePoints1D(basis, &field_Q_1d));
+      if (dim > max_dim) max_dim = dim;
+      if (field_Q_1d > Q_1d) Q_1d = field_Q_1d;
+
+      // Check field_cheb_in_buffer reuse across inputs with identical (vec, rstr, basis)
+      for (CeedInt j = 0; j < i; j++) {
+        CeedVector          prev_vec;
+        CeedEvalMode        prev_eval_mode;
+        CeedElemRestriction prev_rstr;
+        CeedBasis           prev_basis;
+
+        CeedCall(CeedOperatorFieldGetVector(op_input_fields[j], &prev_vec));
+        CeedCall(CeedQFunctionFieldGetEvalMode(qf_input_fields[j], &prev_eval_mode));
+        CeedCall(CeedOperatorFieldGetElemRestriction(op_input_fields[j], &prev_rstr));
+        CeedCall(CeedOperatorFieldGetBasis(op_input_fields[j], &prev_basis));
+        if (prev_vec == vec && (prev_eval_mode == CEED_EVAL_INTERP || prev_eval_mode == CEED_EVAL_GRAD) && prev_rstr == rstr && prev_basis == basis) {
+          reuse_cheb_buffer = true;
+        }
+        CeedCall(CeedVectorDestroy(&prev_vec));
+        CeedCall(CeedElemRestrictionDestroy(&prev_rstr));
+        CeedCall(CeedBasisDestroy(&prev_basis));
+        if (reuse_cheb_buffer) break;
+      }
+
+      CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_NOTRANSPOSE, eval_mode, true, 0, &basis_flops_0));
+      CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_NOTRANSPOSE, eval_mode, true, 1, &basis_flops_1));
+      cheb_flops        = CeedBasisAtPointsChebyshevFlops_GpuShared(dim, field_Q_1d, eval_mode);
+      contraction_flops = basis_flops_1 - basis_flops_0 - cheb_flops;
+
+      if (is_active) {
+        // 1-component nodal-to-Chebyshev hoisted to active_node loop; 1-component point contraction per column
+        if (!reuse_cheb_buffer) *flops += (CeedSize)num_elem * active_num_nodes * (basis_flops_0 / num_comp);
+        *flops += num_cols * total_points * (contraction_flops / num_comp);
+      } else {
+        // Passive nodal-to-Chebyshev once per element; full point contraction per column
+        if (!reuse_cheb_buffer) *flops += (CeedSize)num_elem * basis_flops_0;
+        *flops += num_cols * total_points * contraction_flops;
+      }
+    }
+    CeedCall(CeedBasisDestroy(&basis));
+    CeedCall(CeedElemRestrictionDestroy(&rstr));
+    CeedCall(CeedVectorDestroy(&vec));
+  }
+
+  // QFunction FLOPs (evaluated once per column per point)
+  {
+    CeedSize qf_flops;
+
+    CeedCall(CeedQFunctionGetFlopsEstimate(qf, &qf_flops));
+    CeedCheck(qf_flops > -1, CeedOperatorReturnCeed(op), CEED_ERROR_INCOMPLETE,
+              "Must set CeedQFunction FLOPs estimate with CeedQFunctionSetUserFlopsEstimate");
+    *flops += num_cols * total_points * qf_flops;
+  }
+
+  // Output fields (active only)
+  for (CeedInt i = 0; i < num_output_fields; i++) {
+    CeedVector vec;
+
+    CeedCall(CeedOperatorFieldGetVector(op_output_fields[i], &vec));
+    if (vec == CEED_VECTOR_ACTIVE) {
+      CeedEvalMode        eval_mode;
+      CeedElemRestriction rstr;
+      CeedBasis           basis;
+
+      CeedCall(CeedQFunctionFieldGetEvalMode(qf_output_fields[i], &eval_mode));
+      if (eval_mode == CEED_EVAL_INTERP) has_out_interp = true;
+      if (eval_mode == CEED_EVAL_GRAD) has_out_grad = true;
+
+      CeedCall(CeedOperatorFieldGetElemRestriction(op_output_fields[i], &rstr));
+      CeedCall(CeedOperatorFieldGetBasis(op_output_fields[i], &basis));
+      if (is_diagonal) {
+        CeedSize rstr_flops;
+
+        CeedCall(CeedElemRestrictionGetFlopsEstimate(rstr, CEED_TRANSPOSE, &rstr_flops));
+        *flops += rstr_flops;
+      }
+      if (basis && basis != CEED_BASIS_NONE && (eval_mode == CEED_EVAL_INTERP || eval_mode == CEED_EVAL_GRAD)) {
+        CeedInt  dim, num_comp, field_Q_1d;
+        CeedSize basis_flops_0, basis_flops_1, cheb_flops, contraction_flops;
+
+        CeedCall(CeedBasisGetDimension(basis, &dim));
+        CeedCall(CeedBasisGetNumComponents(basis, &num_comp));
+        CeedCall(CeedBasisGetNumQuadraturePoints1D(basis, &field_Q_1d));
+        if (dim > max_dim) max_dim = dim;
+        if (field_Q_1d > Q_1d) Q_1d = field_Q_1d;
+
+        CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_TRANSPOSE, eval_mode, true, 0, &basis_flops_0));
+        CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_TRANSPOSE, eval_mode, true, 1, &basis_flops_1));
+        cheb_flops        = CeedBasisAtPointsChebyshevFlops_GpuShared(dim, field_Q_1d, eval_mode);
+        contraction_flops = basis_flops_1 - basis_flops_0 - cheb_flops;
+
+        if (is_diagonal) {
+          // 1-component point transpose + 1-component Chebyshev-to-nodal transpose per column
+          *flops += num_cols * (total_points * (contraction_flops / num_comp) + (CeedSize)num_elem * (basis_flops_0 / num_comp));
+        } else {
+          // Full-component point transpose + Chebyshev-to-nodal transpose per column
+          *flops += num_cols * (total_points * contraction_flops + (CeedSize)num_elem * basis_flops_0);
+        }
+      }
+      CeedCall(CeedBasisDestroy(&basis));
+      CeedCall(CeedElemRestrictionDestroy(&rstr));
+    }
+    CeedCall(CeedVectorDestroy(&vec));
+  }
+
+  // Shared Chebyshev polynomial evaluations (once per column per point for inputs, once for outputs)
+  if (Q_1d > 0 && max_dim > 0) {
+    const CeedInt chebyshev_flops   = 3 * CeedIntMax(Q_1d - 2, 0);
+    const CeedInt d_chebyshev_flops = 1 + CeedIntMax(Q_1d - 2, 0) + 3 * CeedIntMax(Q_1d - 3, 0);
+    const bool    need_in_val       = has_in_interp || (max_dim > 1 && has_in_grad);
+    const bool    need_out_val      = has_out_interp || (max_dim > 1 && has_out_grad);
+    CeedSize      cheb_per_point    = 0;
+
+    if (need_in_val) cheb_per_point += max_dim * chebyshev_flops;
+    if (has_in_grad) cheb_per_point += max_dim * d_chebyshev_flops;
+    if (need_out_val) cheb_per_point += max_dim * chebyshev_flops;
+    if (has_out_grad) cheb_per_point += max_dim * d_chebyshev_flops;
+    *flops += num_cols * total_points * cheb_per_point;
+  }
+
+  CeedCall(CeedQFunctionDestroy(&qf));
+  return CEED_ERROR_SUCCESS;
+}
+
+/**
+  @brief Compute at-points assembly FLOPs estimate for CPU and GPU reference implementations
+
+  @param[in]  op          `CeedOperator` to estimate FLOPs for
+  @param[in]  is_diagonal Boolean flag indicating diagonal assembly (false for full assembly)
+  @param[out] flops       Address of variable to hold FLOPs estimate
+
+  @return An error code: 0 - success, otherwise - failure
+**/
+static int CeedOperatorLinearAssembleAtPointsGetFlopsEstimate_Ref(CeedOperator op, bool is_diagonal, CeedSize *flops) {
+  CeedInt             num_elem = 0, num_points = 0, num_input_fields = 0, num_output_fields = 0;
+  CeedSize            total_points = 0, num_cols = 0;
+  CeedMemType         mem_type;
+  CeedElemRestriction rstr_points = NULL;
+  CeedQFunction       qf;
+  CeedQFunctionField *qf_input_fields, *qf_output_fields;
+  CeedOperatorField  *op_input_fields, *op_output_fields;
+
+  *flops = 0;
+  CeedCall(CeedOperatorGetNumElements(op, &num_elem));
+  if (num_elem == 0) return CEED_ERROR_SUCCESS;
+
+  CeedCall(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
+  CeedCall(CeedGetPreferredMemType(CeedOperatorReturnCeed(op), &mem_type));
+  if (mem_type == CEED_MEM_DEVICE) {
+    // Non-gen device backends pad every element to the maximum number of points
+    CeedCall(CeedElemRestrictionGetMaxPointsInElement(rstr_points, &num_points));
+    total_points = (CeedSize)num_elem * num_points;
+  } else {
+    CeedCall(CeedElemRestrictionGetNumPoints(rstr_points, &num_points));
+    total_points = num_points;
+  }
+  CeedCall(CeedElemRestrictionDestroy(&rstr_points));
+
+  CeedCall(CeedOperatorGetQFunction(op, &qf));
+  CeedCall(CeedQFunctionGetFields(qf, &num_input_fields, &qf_input_fields, &num_output_fields, &qf_output_fields));
+  CeedCall(CeedOperatorGetFields(op, NULL, &op_input_fields, NULL, &op_output_fields));
+
+  // Count active columns across distinct active (vec, rstr) input fields
+  for (CeedInt i = 0; i < num_input_fields; i++) {
+    bool                is_duplicate = false;
+    CeedVector          vec;
+    CeedElemRestriction rstr;
+
+    CeedCall(CeedOperatorFieldGetVector(op_input_fields[i], &vec));
+    if (vec != CEED_VECTOR_ACTIVE) {
+      CeedCall(CeedVectorDestroy(&vec));
+      continue;
+    }
+    CeedCall(CeedOperatorFieldGetElemRestriction(op_input_fields[i], &rstr));
+    for (CeedInt j = 0; j < i; j++) {
+      CeedVector          prev_vec;
+      CeedElemRestriction prev_rstr;
+
+      CeedCall(CeedOperatorFieldGetVector(op_input_fields[j], &prev_vec));
+      CeedCall(CeedOperatorFieldGetElemRestriction(op_input_fields[j], &prev_rstr));
+      if (prev_vec == vec && prev_rstr == rstr) is_duplicate = true;
+      CeedCall(CeedVectorDestroy(&prev_vec));
+      CeedCall(CeedElemRestrictionDestroy(&prev_rstr));
+      if (is_duplicate) break;
+    }
+    if (!is_duplicate) {
+      CeedInt elem_size = 0, num_comp = 0;
+
+      CeedCall(CeedElemRestrictionGetElementSize(rstr, &elem_size));
+      CeedCall(CeedElemRestrictionGetNumComponents(rstr, &num_comp));
+      num_cols += (CeedSize)elem_size * num_comp;
+    }
+    CeedCall(CeedElemRestrictionDestroy(&rstr));
+    CeedCall(CeedVectorDestroy(&vec));
+  }
+
+  // Input fields: passive evaluated once; active evaluated once per column (full components)
+  for (CeedInt i = 0; i < num_input_fields; i++) {
+    bool                is_active;
+    CeedEvalMode        eval_mode;
+    CeedVector          vec;
+    CeedElemRestriction rstr;
+    CeedBasis           basis;
+
+    CeedCall(CeedOperatorFieldGetVector(op_input_fields[i], &vec));
+    is_active = (vec == CEED_VECTOR_ACTIVE);
+    CeedCall(CeedQFunctionFieldGetEvalMode(qf_input_fields[i], &eval_mode));
+    if (eval_mode == CEED_EVAL_WEIGHT) {
+      CeedCall(CeedVectorDestroy(&vec));
+      continue;
+    }
+
+    if (!is_active) {
+      bool is_duplicate = false;
+
+      CeedCall(CeedOperatorFieldGetElemRestriction(op_input_fields[i], &rstr));
+      for (CeedInt j = 0; j < i; j++) {
+        CeedVector          prev_vec;
+        CeedElemRestriction prev_rstr;
+
+        CeedCall(CeedOperatorFieldGetVector(op_input_fields[j], &prev_vec));
+        CeedCall(CeedOperatorFieldGetElemRestriction(op_input_fields[j], &prev_rstr));
+        if (prev_vec == vec && prev_rstr == rstr) is_duplicate = true;
+        CeedCall(CeedVectorDestroy(&prev_vec));
+        CeedCall(CeedElemRestrictionDestroy(&prev_rstr));
+        if (is_duplicate) break;
+      }
+      if (!is_duplicate) {
+        CeedSize rstr_flops;
+
+        CeedCall(CeedElemRestrictionGetFlopsEstimate(rstr, CEED_TRANSPOSE, &rstr_flops));
+        *flops += num_cols * rstr_flops;
+        if (mem_type == CEED_MEM_DEVICE) {
+          CeedInt elem_size = 0, num_comp = 0;
+
+          CeedCall(CeedElemRestrictionGetElementSize(rstr, &elem_size));
+          CeedCall(CeedElemRestrictionGetNumComponents(rstr, &num_comp));
+          *flops += num_cols * (CeedSize)num_elem * elem_size * num_comp;
+        }
+      }
+      CeedCall(CeedElemRestrictionDestroy(&rstr));
+    }
+    CeedCall(CeedVectorDestroy(&vec));
+
+    CeedCall(CeedOperatorFieldGetBasis(op_input_fields[i], &basis));
+    if (basis && basis != CEED_BASIS_NONE && eval_mode != CEED_EVAL_NONE) {
+      CeedSize basis_flops_0, basis_flops_1, field_flops;
+
+      CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_NOTRANSPOSE, eval_mode, true, 0, &basis_flops_0));
+      CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_NOTRANSPOSE, eval_mode, true, 1, &basis_flops_1));
+      field_flops = basis_flops_0 * num_elem + (basis_flops_1 - basis_flops_0) * total_points;
+      *flops += is_active ? num_cols * field_flops : field_flops;
+    }
+    CeedCall(CeedBasisDestroy(&basis));
+  }
+
+  // QFunction FLOPs (evaluated once per column per point)
+  {
+    bool     is_identity_qf = false;
+    CeedSize qf_flops;
+
+    CeedCall(CeedQFunctionIsIdentity(qf, &is_identity_qf));
+    if (!is_identity_qf) {
+      CeedCall(CeedQFunctionGetFlopsEstimate(qf, &qf_flops));
+      CeedCheck(qf_flops > -1, CeedOperatorReturnCeed(op), CEED_ERROR_INCOMPLETE,
+                "Must set CeedQFunction FLOPs estimate with CeedQFunctionSetUserFlopsEstimate");
+      *flops += num_cols * total_points * qf_flops;
+    }
+  }
+
+  // Active output fields: full-component transpose basis apply once per column for both diag and full assembly
+  for (CeedInt i = 0; i < num_output_fields; i++) {
+    CeedEvalMode        eval_mode;
+    CeedVector          vec;
+    CeedElemRestriction rstr;
+    CeedBasis           basis;
+
+    CeedCall(CeedOperatorFieldGetVector(op_output_fields[i], &vec));
+    if (vec != CEED_VECTOR_ACTIVE) {
+      CeedCall(CeedVectorDestroy(&vec));
+      continue;
+    }
+
+    CeedCall(CeedQFunctionFieldGetEvalMode(qf_output_fields[i], &eval_mode));
+    CeedCall(CeedOperatorFieldGetBasis(op_output_fields[i], &basis));
+    if (basis && basis != CEED_BASIS_NONE && eval_mode != CEED_EVAL_NONE) {
+      CeedSize basis_flops_0, basis_flops_1, field_flops;
+
+      CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_TRANSPOSE, eval_mode, true, 0, &basis_flops_0));
+      CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_TRANSPOSE, eval_mode, true, 1, &basis_flops_1));
+      field_flops = basis_flops_0 * num_elem + (basis_flops_1 - basis_flops_0) * total_points;
+      *flops += num_cols * field_flops;
+    }
+    CeedCall(CeedBasisDestroy(&basis));
+
+    if (is_diagonal) {
+      bool is_duplicate = false;
+
+      CeedCall(CeedOperatorFieldGetElemRestriction(op_output_fields[i], &rstr));
+      for (CeedInt j = i + 1; j < num_output_fields; j++) {
+        CeedVector          next_vec;
+        CeedElemRestriction next_rstr;
+
+        CeedCall(CeedOperatorFieldGetVector(op_output_fields[j], &next_vec));
+        CeedCall(CeedOperatorFieldGetElemRestriction(op_output_fields[j], &next_rstr));
+        if (next_vec == vec && next_rstr == rstr) is_duplicate = true;
+        CeedCall(CeedVectorDestroy(&next_vec));
+        CeedCall(CeedElemRestrictionDestroy(&next_rstr));
+        if (is_duplicate) break;
+      }
+      if (!is_duplicate) {
+        CeedSize rstr_flops;
+
+        CeedCall(CeedElemRestrictionGetFlopsEstimate(rstr, CEED_TRANSPOSE, &rstr_flops));
+        *flops += (mem_type == CEED_MEM_DEVICE) ? rstr_flops : num_cols * rstr_flops;
+      }
+      CeedCall(CeedElemRestrictionDestroy(&rstr));
+    }
+    CeedCall(CeedVectorDestroy(&vec));
+  }
+
+  CeedCall(CeedQFunctionDestroy(&qf));
+  return CEED_ERROR_SUCCESS;
+}
+
 /**
   @brief Estimate FLOPs based on QFunction rebuild status without modifying internal state
 
@@ -2392,12 +2815,12 @@ int CeedOperatorLinearAssembleQFunctionBuildOrUpdate(CeedOperator op, CeedVector
   @ref Developer
 **/
 static int CeedOperatorLinearAssembleQFunctionGetFlopsEstimate(CeedOperator op, CeedSize num_qpts, CeedSize *flops) {
+  bool                      is_at_points, is_setup, update_needed;
   CeedInt                   num_elem, num_input_fields, num_active_inputs = 0;
   CeedQFunction             qf;
   CeedQFunctionField       *qf_input_fields;
   CeedOperatorField        *op_input_fields;
   CeedQFunctionAssemblyData data;
-  bool                      is_setup, update_needed;
 
   *flops = 0;
   CeedCall(CeedOperatorGetQFunctionAssemblyData(op, &data));
@@ -2409,6 +2832,7 @@ static int CeedOperatorLinearAssembleQFunctionGetFlopsEstimate(CeedOperator op, 
   }
   if (!update_needed) return CEED_ERROR_SUCCESS;
 
+  CeedCall(CeedOperatorIsAtPoints(op, &is_at_points));
   CeedCall(CeedOperatorGetNumElements(op, &num_elem));
   CeedCall(CeedOperatorGetQFunction(op, &qf));
   CeedCall(CeedQFunctionGetFields(qf, &num_input_fields, &qf_input_fields, NULL, NULL));
@@ -2426,7 +2850,7 @@ static int CeedOperatorLinearAssembleQFunctionGetFlopsEstimate(CeedOperator op, 
     } else {
       CeedBasis           basis;
       CeedElemRestriction rstr;
-      CeedSize            basis_flops, rstr_flops;
+      CeedSize            basis_flops = 0, rstr_flops;
 
       CeedCall(CeedQFunctionFieldGetEvalMode(qf_input_fields[i], &eval_mode));
       if (eval_mode != CEED_EVAL_WEIGHT) {
@@ -2434,10 +2858,21 @@ static int CeedOperatorLinearAssembleQFunctionGetFlopsEstimate(CeedOperator op, 
         CeedCall(CeedElemRestrictionGetFlopsEstimate(rstr, CEED_NOTRANSPOSE, &rstr_flops));
         CeedCall(CeedElemRestrictionDestroy(&rstr));
         CeedCall(CeedOperatorFieldGetBasis(op_input_fields[i], &basis));
-        basis_flops = 0;
-        if (basis != CEED_BASIS_NONE) CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_NOTRANSPOSE, eval_mode, false, 0, &basis_flops));
+        if (basis && basis != CEED_BASIS_NONE) {
+          if (is_at_points) {
+            CeedSize basis_flops_0, basis_flops_1;
+
+            CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_NOTRANSPOSE, eval_mode, true, 0, &basis_flops_0));
+            CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_NOTRANSPOSE, eval_mode, true, 1, &basis_flops_1));
+            *flops += rstr_flops + basis_flops_0 * num_elem + (basis_flops_1 - basis_flops_0) * num_qpts;
+          } else {
+            CeedCall(CeedBasisGetFlopsEstimate(basis, CEED_NOTRANSPOSE, eval_mode, false, 0, &basis_flops));
+            *flops += rstr_flops + basis_flops * num_elem;
+          }
+        } else {
+          *flops += rstr_flops;
+        }
         CeedCall(CeedBasisDestroy(&basis));
-        *flops += rstr_flops + basis_flops * num_elem;
       }
     }
     CeedCall(CeedVectorDestroy(&vec));
@@ -2489,22 +2924,17 @@ static int CeedOperatorLinearAssembleGetFlopsEstimate_Core(CeedOperator op, bool
   }
   CeedCall(CeedOperatorIsAtPoints(op, &is_at_points));
   if (is_at_points) {
-    CeedInt             num_elem, num_points;
-    CeedMemType         mem_type;
-    CeedElemRestriction rstr_points;
+    const char *resource;
+    bool        is_gpu_gen;
 
-    CeedCall(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-    CeedCall(CeedOperatorGetNumElements(op, &num_elem));
-    CeedCall(CeedGetPreferredMemType(CeedOperatorReturnCeed(op), &mem_type));
-    if (mem_type == CEED_MEM_DEVICE) {
-      // Device backends pad every element to the maximum number of points.
-      CeedCall(CeedElemRestrictionGetMaxPointsInElement(rstr_points, &num_points));
-      num_qpts_total = (CeedSize)num_elem * num_points;
+    CeedCall(CeedGetResource(CeedOperatorReturnCeed(op), &resource));
+    is_gpu_gen = !strncmp(resource, "/gpu/cuda/gen", 13) || !strncmp(resource, "/gpu/hip/gen", 12);
+    if (is_gpu_gen) {
+      CeedCall(CeedOperatorLinearAssembleAtPointsGetFlopsEstimate_GpuGen(op, is_diagonal, flops));
     } else {
-      CeedCall(CeedElemRestrictionGetNumPoints(rstr_points, &num_points));
-      num_qpts_total = num_points;
+      CeedCall(CeedOperatorLinearAssembleAtPointsGetFlopsEstimate_Ref(op, is_diagonal, flops));
     }
-    CeedCall(CeedElemRestrictionDestroy(&rstr_points));
+    return CEED_ERROR_SUCCESS;
   } else {
     CeedInt num_elem, num_qpts_per_elem;
 

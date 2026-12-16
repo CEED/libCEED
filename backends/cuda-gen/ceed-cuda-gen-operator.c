@@ -34,7 +34,6 @@ static int CeedOperatorDestroy_Cuda_gen(CeedOperator op) {
   if (impl->module_assemble_full) CeedCallCuda(ceed, cuModuleUnload(impl->module_assemble_full));
   if (impl->module_assemble_diagonal) CeedCallCuda(ceed, cuModuleUnload(impl->module_assemble_diagonal));
   if (impl->module_assemble_qfunction) CeedCallCuda(ceed, cuModuleUnload(impl->module_assemble_qfunction));
-  if (impl->points.num_per_elem) CeedCallCuda(ceed, cudaFree((void *)impl->points.num_per_elem));
   if (impl->graph_instance) {
     CeedCallCuda(ceed, cudaGraphExecDestroy(impl->graph_instance));
     impl->graph_instance = NULL;
@@ -103,6 +102,19 @@ static int BlockGridCalculate(CeedInt num_elem, int blocks_per_sm, int max_threa
   // check before setting the z-dimension size of the block.
   block[2] = CeedIntMin(elems_per_block, max_threads_z);
   *grid    = CeedDivUpInt(num_elem, elems_per_block);
+  return CEED_ERROR_SUCCESS;
+}
+
+static int BlockGridCalculateAtPoints_Cuda_gen(const CeedOperator_Cuda_gen *data, const Ceed_Cuda *cuda_data, CeedInt num_elem, int block[3],
+                                               int *grid) {
+  const CeedInt threads_per_elem = data->point_block_x * data->point_block_y;
+  const CeedInt warp_size        = cuda_data->device_prop.warpSize > 0 ? cuda_data->device_prop.warpSize : 32;
+
+  block[0] = data->point_block_x;
+  block[1] = data->point_block_y;
+  // Pack multiple elements per block only when a single element does not fill a warp
+  block[2] = threads_per_elem < warp_size ? CeedIntMax(warp_size / threads_per_elem, 1) : 1;
+  *grid    = CeedDivUpInt(num_elem, block[2]);
   return CEED_ERROR_SUCCESS;
 }
 
@@ -183,34 +195,11 @@ static int CeedOperatorApplyAddCore_Cuda_gen(CeedOperator op, CUstream stream, c
   // Point coordinates, if needed
   CeedCallBackend(CeedOperatorIsAtPoints(op, &is_at_points));
   if (is_at_points) {
-    // Coords
     CeedVector vec;
 
     CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &vec));
     CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_DEVICE, &data->points.coords));
     CeedCallBackend(CeedVectorDestroy(&vec));
-
-    // Points per elem
-    if (num_elem != data->points.num_elem) {
-      CeedInt            *points_per_elem;
-      const CeedInt       num_bytes   = num_elem * sizeof(CeedInt);
-      CeedElemRestriction rstr_points = NULL;
-
-      data->points.num_elem = num_elem;
-      CeedCallBackend(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-      CeedCallBackend(CeedCalloc(num_elem, &points_per_elem));
-      for (CeedInt e = 0; e < num_elem; e++) {
-        CeedInt num_points_elem;
-
-        CeedCallBackend(CeedElemRestrictionGetNumPointsInElement(rstr_points, e, &num_points_elem));
-        points_per_elem[e] = num_points_elem;
-      }
-      if (data->points.num_per_elem) CeedCallCuda(ceed, cudaFree((void **)data->points.num_per_elem));
-      CeedCallCuda(ceed, cudaMalloc((void **)&data->points.num_per_elem, num_bytes));
-      CeedCallCuda(ceed, cudaMemcpy((void *)data->points.num_per_elem, points_per_elem, num_bytes, cudaMemcpyHostToDevice));
-      CeedCallBackend(CeedElemRestrictionDestroy(&rstr_points));
-      CeedCallBackend(CeedFree(&points_per_elem));
-    }
   }
 
   // Get context data
@@ -225,8 +214,12 @@ static int CeedOperatorApplyAddCore_Cuda_gen(CeedOperator op, CUstream stream, c
   int block[3] = {data->thread_1d, ((!is_tensor || data->dim == 1) ? 1 : data->thread_1d), -1};
 
   if (is_tensor) {
-    CeedCallBackend(BlockGridCalculate(num_elem, min_grid_size / cuda_data->device_prop.multiProcessorCount, max_threads_per_block,
-                                       cuda_data->device_prop.maxThreadsDim[2], cuda_data->device_prop.warpSize, block, &grid));
+    if (is_at_points && data->point_block_x > 0) {
+      CeedCallBackend(BlockGridCalculateAtPoints_Cuda_gen(data, cuda_data, num_elem, block, &grid));
+    } else {
+      CeedCallBackend(BlockGridCalculate(num_elem, min_grid_size / cuda_data->device_prop.multiProcessorCount, max_threads_per_block,
+                                         cuda_data->device_prop.maxThreadsDim[2], cuda_data->device_prop.warpSize, block, &grid));
+    }
   } else {
     CeedInt elems_per_block =
         CeedIntMin(cuda_data->device_prop.maxThreadsDim[2], CeedIntMax(CeedIntMin(max_threads_per_block, 512) / data->thread_1d, 1));
@@ -234,7 +227,17 @@ static int CeedOperatorApplyAddCore_Cuda_gen(CeedOperator op, CUstream stream, c
     grid     = num_elem / elems_per_block + (num_elem % elems_per_block > 0);
     block[2] = elems_per_block;
   }
-  CeedInt shared_mem = block[0] * block[1] * block[2] * sizeof(CeedScalar);
+  const CeedInt slice_per_elem =
+      ((is_tensor && data->dim > 1) ? (data->thread_1d * data->thread_1d) : data->thread_1d) + ((is_at_points && block[2] > 1) ? 1 : 0);
+  const CeedInt per_elem_shared_bytes = (slice_per_elem + data->shared_mem_per_elem) * sizeof(CeedScalar);
+  const CeedInt max_shared_bytes =
+      cuda_data->device_prop.sharedMemPerBlock > 4096 ? cuda_data->device_prop.sharedMemPerBlock - 4096 : cuda_data->device_prop.sharedMemPerBlock;
+
+  if ((data->shared_mem_per_elem > 0 || data->point_block_x > 0) && block[2] * per_elem_shared_bytes > max_shared_bytes) {
+    block[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
+    grid     = CeedDivUpInt(num_elem, block[2]);
+  }
+  CeedInt shared_mem = block[2] * per_elem_shared_bytes;
 
   CeedCallBackend(CeedTryRunKernelDimShared_Cuda(ceed, data->op, stream, grid, block[0], block[1], block[2], shared_mem, is_run_good, opargs));
 
@@ -905,28 +908,6 @@ static int CeedOperatorLinearAssembleAddDiagonalAtPoints_Cuda_gen(CeedOperator o
       CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &vec));
       CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_DEVICE, &data->points.coords));
       CeedCallBackend(CeedVectorDestroy(&vec));
-
-      // Points per elem
-      if (num_elem != data->points.num_elem) {
-        CeedInt            *points_per_elem;
-        const CeedInt       num_bytes   = num_elem * sizeof(CeedInt);
-        CeedElemRestriction rstr_points = NULL;
-
-        data->points.num_elem = num_elem;
-        CeedCallBackend(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-        CeedCallBackend(CeedCalloc(num_elem, &points_per_elem));
-        for (CeedInt e = 0; e < num_elem; e++) {
-          CeedInt num_points_elem;
-
-          CeedCallBackend(CeedElemRestrictionGetNumPointsInElement(rstr_points, e, &num_points_elem));
-          points_per_elem[e] = num_points_elem;
-        }
-        if (data->points.num_per_elem) CeedCallCuda(ceed, cudaFree((void **)data->points.num_per_elem));
-        CeedCallCuda(ceed, cudaMalloc((void **)&data->points.num_per_elem, num_bytes));
-        CeedCallCuda(ceed, cudaMemcpy((void *)data->points.num_per_elem, points_per_elem, num_bytes, cudaMemcpyHostToDevice));
-        CeedCallBackend(CeedElemRestrictionDestroy(&rstr_points));
-        CeedCallBackend(CeedFree(&points_per_elem));
-      }
     }
 
     // Get context data
@@ -942,9 +923,23 @@ static int CeedOperatorLinearAssembleAddDiagonalAtPoints_Cuda_gen(CeedOperator o
     CeedCallCuda(ceed, cuOccupancyMaxPotentialBlockSize(&min_grid_size, &max_threads_per_block, data->op, dynamicSMemSize, 0, 0x10000));
     int block[3] = {data->thread_1d, (data->dim == 1 ? 1 : data->thread_1d), -1};
 
-    CeedCallBackend(BlockGridCalculate(num_elem, min_grid_size / cuda_data->device_prop.multiProcessorCount, 1,
-                                       cuda_data->device_prop.maxThreadsDim[2], cuda_data->device_prop.warpSize, block, &grid));
-    CeedInt shared_mem = block[0] * block[1] * block[2] * sizeof(CeedScalar);
+    if (data->point_block_x > 0) {
+      CeedCallBackend(BlockGridCalculateAtPoints_Cuda_gen(data, cuda_data, num_elem, block, &grid));
+    } else {
+      CeedCallBackend(BlockGridCalculate(num_elem, min_grid_size / cuda_data->device_prop.multiProcessorCount, 1,
+                                         cuda_data->device_prop.maxThreadsDim[2], cuda_data->device_prop.warpSize, block, &grid));
+    }
+    const CeedInt slice_per_elem        = (data->dim > 1 ? (data->thread_1d * data->thread_1d) : data->thread_1d) + (block[2] > 1 ? 1 : 0);
+    const CeedInt shared_cheb_per_elem  = data->shared_mem_per_elem_assemble_diagonal;
+    const CeedInt per_elem_shared_bytes = (slice_per_elem + shared_cheb_per_elem) * sizeof(CeedScalar);
+    const CeedInt max_shared_bytes =
+        cuda_data->device_prop.sharedMemPerBlock > 4096 ? cuda_data->device_prop.sharedMemPerBlock - 4096 : cuda_data->device_prop.sharedMemPerBlock;
+
+    if ((shared_cheb_per_elem > 0 || data->point_block_x > 0) && block[2] * per_elem_shared_bytes > max_shared_bytes) {
+      block[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
+      grid     = CeedDivUpInt(num_elem, block[2]);
+    }
+    CeedInt shared_mem = block[2] * per_elem_shared_bytes;
 
     CeedCallBackend(CeedTryRunKernelDimShared_Cuda(ceed, data->assemble_diagonal, NULL, grid, block[0], block[1], block[2], shared_mem, &is_run_good,
                                                    opargs));
@@ -1071,28 +1066,6 @@ static int CeedOperatorAssembleSingleAtPoints_Cuda_gen(CeedOperator op, CeedInt 
       CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &vec));
       CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_DEVICE, &data->points.coords));
       CeedCallBackend(CeedVectorDestroy(&vec));
-
-      // Points per elem
-      if (num_elem != data->points.num_elem) {
-        CeedInt            *points_per_elem;
-        const CeedInt       num_bytes   = num_elem * sizeof(CeedInt);
-        CeedElemRestriction rstr_points = NULL;
-
-        data->points.num_elem = num_elem;
-        CeedCallBackend(CeedOperatorAtPointsGetPoints(op, &rstr_points, NULL));
-        CeedCallBackend(CeedCalloc(num_elem, &points_per_elem));
-        for (CeedInt e = 0; e < num_elem; e++) {
-          CeedInt num_points_elem;
-
-          CeedCallBackend(CeedElemRestrictionGetNumPointsInElement(rstr_points, e, &num_points_elem));
-          points_per_elem[e] = num_points_elem;
-        }
-        if (data->points.num_per_elem) CeedCallCuda(ceed, cudaFree((void **)data->points.num_per_elem));
-        CeedCallCuda(ceed, cudaMalloc((void **)&data->points.num_per_elem, num_bytes));
-        CeedCallCuda(ceed, cudaMemcpy((void *)data->points.num_per_elem, points_per_elem, num_bytes, cudaMemcpyHostToDevice));
-        CeedCallBackend(CeedElemRestrictionDestroy(&rstr_points));
-        CeedCallBackend(CeedFree(&points_per_elem));
-      }
     }
 
     // Get context data
@@ -1110,9 +1083,23 @@ static int CeedOperatorAssembleSingleAtPoints_Cuda_gen(CeedOperator op, CeedInt 
     CeedCallCuda(ceed, cuOccupancyMaxPotentialBlockSize(&min_grid_size, &max_threads_per_block, data->op, dynamicSMemSize, 0, 0x10000));
     int block[3] = {data->thread_1d, (data->dim == 1 ? 1 : data->thread_1d), -1};
 
-    CeedCallBackend(BlockGridCalculate(num_elem, min_grid_size / cuda_data->device_prop.multiProcessorCount, 1,
-                                       cuda_data->device_prop.maxThreadsDim[2], cuda_data->device_prop.warpSize, block, &grid));
-    CeedInt shared_mem = block[0] * block[1] * block[2] * sizeof(CeedScalar);
+    if (data->point_block_x > 0) {
+      CeedCallBackend(BlockGridCalculateAtPoints_Cuda_gen(data, cuda_data, num_elem, block, &grid));
+    } else {
+      CeedCallBackend(BlockGridCalculate(num_elem, min_grid_size / cuda_data->device_prop.multiProcessorCount, 1,
+                                         cuda_data->device_prop.maxThreadsDim[2], cuda_data->device_prop.warpSize, block, &grid));
+    }
+    const CeedInt slice_per_elem        = (data->dim > 1 ? (data->thread_1d * data->thread_1d) : data->thread_1d) + (block[2] > 1 ? 1 : 0);
+    const CeedInt shared_cheb_per_elem  = data->shared_mem_per_elem_assemble_full;
+    const CeedInt per_elem_shared_bytes = (slice_per_elem + shared_cheb_per_elem) * sizeof(CeedScalar);
+    const CeedInt max_shared_bytes =
+        cuda_data->device_prop.sharedMemPerBlock > 4096 ? cuda_data->device_prop.sharedMemPerBlock - 4096 : cuda_data->device_prop.sharedMemPerBlock;
+
+    if ((shared_cheb_per_elem > 0 || data->point_block_x > 0) && block[2] * per_elem_shared_bytes > max_shared_bytes) {
+      block[2] = CeedIntMax(max_shared_bytes / per_elem_shared_bytes, 1);
+      grid     = CeedDivUpInt(num_elem, block[2]);
+    }
+    CeedInt shared_mem = block[2] * per_elem_shared_bytes;
 
     CeedCallBackend(CeedTryRunKernelDimShared_Cuda(ceed, data->assemble_full, NULL, grid, block[0], block[1], block[2], shared_mem, &is_run_good,
                                                    opargs));
