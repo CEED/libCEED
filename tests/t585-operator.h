@@ -24,7 +24,7 @@ CEED_QFUNCTION_HELPER int AlphaMatTransposeMatMult2x2(const CeedScalar alpha, co
   return CEED_ERROR_SUCCESS;
 }
 
-CEED_QFUNCTION(darcy_mixed)(void *ctx, CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
+CEED_QFUNCTION(mixed_Hdiv_L2)(void *ctx, CeedInt Q, const CeedScalar *const *in, CeedScalar *const *out) {
   // Inputs
   const CeedScalar(*w) = in[0], (*dxdX)[2][CEED_Q_VLA] = (const CeedScalar(*)[2][CEED_Q_VLA])in[1],
         (*u)[CEED_Q_VLA]   = (const CeedScalar(*)[CEED_Q_VLA])in[2];
@@ -32,9 +32,9 @@ CEED_QFUNCTION(darcy_mixed)(void *ctx, CeedInt Q, const CeedScalar *const *in, C
   const CeedScalar(*p)     = in[4];
 
   // Outputs
-  CeedScalar(*v)[CEED_Q_VLA] = (CeedScalar(*)[CEED_Q_VLA])out[0];
-  CeedScalar(*div_v)         = out[1];
-  CeedScalar(*q)             = out[2];
+  CeedScalar(*q)             = out[0];
+  CeedScalar(*v)[CEED_Q_VLA] = (CeedScalar(*)[CEED_Q_VLA])out[1];
+  CeedScalar(*div_v)         = out[2];
 
   // Quadrature Point Loop
   CeedPragmaSIMD for (CeedInt i = 0; i < Q; i++) {
@@ -48,15 +48,15 @@ CEED_QFUNCTION(darcy_mixed)(void *ctx, CeedInt Q, const CeedScalar *const *in, C
     // Piola map: J^T*J*u*w/detJ
     // 1) Compute J^T * J
     CeedScalar JT_J[2][2];
-    AlphaMatTransposeMatMult2x2(1., J, J, JT_J);
+    AlphaMatTransposeMatMult2x2((CeedScalar)1., J, J, JT_J);
 
     // 2) Compute J^T*J*u * w /detJ
     for (CeedInt k = 0; k < 2; k++) {
       v[k][i] = 0;
       for (CeedInt m = 0; m < 2; m++) v[k][i] += JT_J[k][m] * u[m][i] * w[i] / det_J;
     }
-    div_v[i] = -p[i] * w[i];
-    q[i]     = div_u[i] * w[i] + 2.0 * p[i] * w[i] * det_J;
+    div_v[i] = div_u[i] * w[i] / det_J - p[i] * w[i];
+    q[i]     = div_u[i] * w[i] + (CeedScalar)2.0 * p[i] * w[i] * det_J;
   }  // End of Quadrature Point Loop
   return CEED_ERROR_SUCCESS;
 }

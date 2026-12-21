@@ -14,8 +14,8 @@ int main(int argc, char **argv) {
   Ceed                ceed;
   CeedElemRestriction elem_restriction_x, elem_restriction_u, elem_restriction_p;
   CeedBasis           basis_x, basis_u, basis_p;
-  CeedQFunction       qf_darcy_mixed;
-  CeedOperator        op_darcy_mixed;
+  CeedQFunction       qf_mixed_Hdiv_L2;
+  CeedOperator        op_mixed_Hdiv_L2;
   CeedVector          x, assembled, u, v;
   CeedInt             dim = 2, p = 8, q = 3, px = 2;
   CeedInt             n_x = 3, n_y = 2;
@@ -88,30 +88,30 @@ int main(int argc, char **argv) {
   CeedBasisCreateH1(ceed, CEED_TOPOLOGY_QUAD, 1, 1, num_qpts, interp_p, grad_p, q_ref, q_weight, &basis_p);
 
   // QFunctions
-  CeedQFunctionCreateInterior(ceed, 1, darcy_mixed, darcy_mixed_loc, &qf_darcy_mixed);
-  CeedQFunctionAddInput(qf_darcy_mixed, "weight", 1, CEED_EVAL_WEIGHT);
-  CeedQFunctionAddInput(qf_darcy_mixed, "dx", dim * dim, CEED_EVAL_GRAD);
-  CeedQFunctionAddInput(qf_darcy_mixed, "u", dim, CEED_EVAL_INTERP);
-  CeedQFunctionAddInput(qf_darcy_mixed, "div_u", 1, CEED_EVAL_DIV);
-  CeedQFunctionAddInput(qf_darcy_mixed, "p", 1, CEED_EVAL_INTERP);
-  CeedQFunctionAddOutput(qf_darcy_mixed, "v", dim, CEED_EVAL_INTERP);
-  CeedQFunctionAddOutput(qf_darcy_mixed, "div_v", 1, CEED_EVAL_DIV);
-  CeedQFunctionAddOutput(qf_darcy_mixed, "q", 1, CEED_EVAL_INTERP);
+  CeedQFunctionCreateInterior(ceed, 1, mixed_Hdiv_L2, mixed_Hdiv_L2_loc, &qf_mixed_Hdiv_L2);
+  CeedQFunctionAddInput(qf_mixed_Hdiv_L2, "weight", 1, CEED_EVAL_WEIGHT);
+  CeedQFunctionAddInput(qf_mixed_Hdiv_L2, "dx", dim * dim, CEED_EVAL_GRAD);
+  CeedQFunctionAddInput(qf_mixed_Hdiv_L2, "u", dim, CEED_EVAL_INTERP);
+  CeedQFunctionAddInput(qf_mixed_Hdiv_L2, "div_u", 1, CEED_EVAL_DIV);
+  CeedQFunctionAddInput(qf_mixed_Hdiv_L2, "p", 1, CEED_EVAL_INTERP);
+  CeedQFunctionAddOutput(qf_mixed_Hdiv_L2, "q", 1, CEED_EVAL_INTERP);
+  CeedQFunctionAddOutput(qf_mixed_Hdiv_L2, "v", dim, CEED_EVAL_INTERP);
+  CeedQFunctionAddOutput(qf_mixed_Hdiv_L2, "div_v", 1, CEED_EVAL_DIV);
 
   // Operators
-  CeedOperatorCreate(ceed, qf_darcy_mixed, CEED_QFUNCTION_NONE, CEED_QFUNCTION_NONE, &op_darcy_mixed);
-  CeedOperatorSetField(op_darcy_mixed, "weight", CEED_ELEMRESTRICTION_NONE, basis_x, CEED_VECTOR_NONE);
-  CeedOperatorSetField(op_darcy_mixed, "dx", elem_restriction_x, basis_x, x);
-  CeedOperatorSetField(op_darcy_mixed, "u", elem_restriction_u, basis_u, CEED_VECTOR_ACTIVE);
-  CeedOperatorSetField(op_darcy_mixed, "div_u", elem_restriction_u, basis_u, CEED_VECTOR_ACTIVE);
-  CeedOperatorSetField(op_darcy_mixed, "p", elem_restriction_p, basis_p, CEED_VECTOR_ACTIVE);
-  CeedOperatorSetField(op_darcy_mixed, "v", elem_restriction_u, basis_u, CEED_VECTOR_ACTIVE);
-  CeedOperatorSetField(op_darcy_mixed, "div_v", elem_restriction_u, basis_u, CEED_VECTOR_ACTIVE);
-  CeedOperatorSetField(op_darcy_mixed, "q", elem_restriction_p, basis_p, CEED_VECTOR_ACTIVE);
+  CeedOperatorCreate(ceed, qf_mixed_Hdiv_L2, CEED_QFUNCTION_NONE, CEED_QFUNCTION_NONE, &op_mixed_Hdiv_L2);
+  CeedOperatorSetField(op_mixed_Hdiv_L2, "weight", CEED_ELEMRESTRICTION_NONE, basis_x, CEED_VECTOR_NONE);
+  CeedOperatorSetField(op_mixed_Hdiv_L2, "dx", elem_restriction_x, basis_x, x);
+  CeedOperatorSetField(op_mixed_Hdiv_L2, "u", elem_restriction_u, basis_u, CEED_VECTOR_ACTIVE);
+  CeedOperatorSetField(op_mixed_Hdiv_L2, "div_u", elem_restriction_u, basis_u, CEED_VECTOR_ACTIVE);
+  CeedOperatorSetField(op_mixed_Hdiv_L2, "p", elem_restriction_p, basis_p, CEED_VECTOR_ACTIVE);
+  CeedOperatorSetField(op_mixed_Hdiv_L2, "q", elem_restriction_p, basis_p, CEED_VECTOR_ACTIVE);
+  CeedOperatorSetField(op_mixed_Hdiv_L2, "v", elem_restriction_u, basis_u, CEED_VECTOR_ACTIVE);
+  CeedOperatorSetField(op_mixed_Hdiv_L2, "div_v", elem_restriction_u, basis_u, CEED_VECTOR_ACTIVE);
 
   // Assemble diagonal
   CeedVectorCreate(ceed, l_size, &assembled);
-  CeedOperatorLinearAssembleDiagonal(op_darcy_mixed, assembled, CEED_REQUEST_IMMEDIATE);
+  CeedOperatorLinearAssembleDiagonal(op_mixed_Hdiv_L2, assembled, CEED_REQUEST_IMMEDIATE);
 
   // Manually assemble diagonal
   CeedVectorSetValue(u, 0.0);
@@ -126,7 +126,7 @@ int main(int argc, char **argv) {
     CeedVectorRestoreArray(u, &u_array);
 
     // Compute diag entry for DoF i
-    CeedOperatorApply(op_darcy_mixed, u, v, CEED_REQUEST_IMMEDIATE);
+    CeedOperatorApply(op_mixed_Hdiv_L2, u, v, CEED_REQUEST_IMMEDIATE);
 
     // Retrieve entry
     CeedVectorGetArrayRead(v, CEED_MEM_HOST, &v_array);
@@ -160,8 +160,8 @@ int main(int argc, char **argv) {
   CeedBasisDestroy(&basis_u);
   CeedBasisDestroy(&basis_p);
   CeedBasisDestroy(&basis_x);
-  CeedQFunctionDestroy(&qf_darcy_mixed);
-  CeedOperatorDestroy(&op_darcy_mixed);
+  CeedQFunctionDestroy(&qf_mixed_Hdiv_L2);
+  CeedOperatorDestroy(&op_mixed_Hdiv_L2);
   CeedDestroy(&ceed);
   return 0;
 }
