@@ -122,6 +122,7 @@ typedef struct {
   CeedEvalMode       *d_eval_modes_in, *d_eval_modes_out;
   CeedScalar         *d_identity, *d_interp_in, *d_grad_in, *d_div_in, *d_curl_in;
   CeedScalar         *d_interp_out, *d_grad_out, *d_div_out, *d_curl_out;
+  CeedScalar         *d_B_in, *d_B_out;
 } CeedOperatorDiag_Cuda;
 
 typedef struct {
@@ -144,6 +145,8 @@ typedef struct {
   CeedInt                    *num_points;
   CeedVector                 *qf_active_in, point_coords_elem;
   CeedOperatorDiag_Cuda      *diag;
+  CeedOperatorDiag_Cuda     **diag_blocks;
+  CeedInt                     num_diag_blocks_in, num_diag_blocks_out;
   CeedOperatorAssemble_Cuda  *asmb;
   CeedOperatorAssemble_Cuda **asmb_blocks;
   CeedInt                     num_blocks_in, num_blocks_out;
