@@ -116,6 +116,28 @@ static int CeedOperatorDestroy_Hip(CeedOperator op) {
     CeedCallBackend(CeedDestroy(&ceed));
   }
 
+  if (impl->diag_blocks) {
+    Ceed ceed;
+
+    CeedCallBackend(CeedOperatorGetCeed(op, &ceed));
+    for (CeedInt i = 0; i < impl->num_diag_blocks_in; i++) {
+      for (CeedInt j = 0; j < impl->num_diag_blocks_out; j++) {
+        CeedOperatorDiag_Hip *diag = impl->diag_blocks[i * impl->num_diag_blocks_out + j];
+
+        if (diag) {
+          CeedCallHip(ceed, hipModuleUnload(diag->module));
+          CeedCallHip(ceed, hipFree(diag->d_B_in));
+          CeedCallHip(ceed, hipFree(diag->d_B_out));
+          CeedCallBackend(CeedVectorDestroy(&diag->elem_diag));
+          CeedCallBackend(CeedElemRestrictionDestroy(&diag->diag_rstr));
+        }
+        CeedCallBackend(CeedFree(&diag));
+      }
+    }
+    CeedCallBackend(CeedFree(&impl->diag_blocks));
+    CeedCallBackend(CeedDestroy(&ceed));
+  }
+
   CeedCallBackend(CeedFree(&impl));
   return CEED_ERROR_SUCCESS;
 }
@@ -1513,10 +1535,222 @@ static inline int CeedOperatorAssembleDiagonalCore_Hip(CeedOperator op, CeedVect
 }
 
 //------------------------------------------------------------------------------
+// Diagonal assembly setup for multi active bases
+//------------------------------------------------------------------------------
+static int CeedOperatorAssembleDiagonalBlockSetup_Hip(CeedOperator op, CeedInt b_in, CeedInt b_out, CeedInt use_ceedsize_idx) {
+  Ceed                     ceed;
+  CeedInt                  num_eval_modes_in = 0, num_eval_modes_out = 0;
+  CeedInt                  num_nodes, num_qpts, num_comp;
+  CeedSize                 num_output_components;
+  const CeedScalar        *h_B_in, *h_B_out;
+  CeedElemRestriction      rstr_in  = NULL;
+  CeedBasis                basis_in = NULL;
+  CeedOperator_Hip        *impl;
+  CeedOperatorAssemblyData data;
+
+  CeedCallBackend(CeedOperatorGetCeed(op, &ceed));
+  CeedCallBackend(CeedOperatorGetData(op, &impl));
+  CeedCall(CeedOperatorGetOperatorAssemblyData(op, &data));
+
+  {
+    CeedInt              num_active_bases_in, *t_num_eval_modes_in, num_active_bases_out, *t_num_eval_modes_out;
+    CeedBasis           *active_bases_in;
+    CeedElemRestriction *active_rstrs_in;
+    const CeedScalar   **B_mats_in, **B_mats_out;
+
+    CeedCall(CeedOperatorAssemblyDataGetEvalModes(data, &num_active_bases_in, &t_num_eval_modes_in, NULL, NULL, &num_active_bases_out,
+                                                  &t_num_eval_modes_out, NULL, NULL, &num_output_components));
+    // Number of elem restrictions is the same as the number of bases
+    CeedCall(CeedOperatorAssemblyDataGetElemRestrictions(data, NULL, &active_rstrs_in, NULL, NULL));
+    CeedCall(CeedOperatorAssemblyDataGetBases(data, NULL, &active_bases_in, &B_mats_in, NULL, NULL, &B_mats_out));
+
+    num_eval_modes_in  = t_num_eval_modes_in[b_in];
+    num_eval_modes_out = t_num_eval_modes_out[b_out];
+    CeedCheck(num_eval_modes_in > 0 && num_eval_modes_out > 0, ceed, CEED_ERROR_UNSUPPORTED, "Cannot assemble operator without inputs/outputs");
+
+    if (!impl->diag_blocks) {
+      CeedCallBackend(CeedCalloc(num_active_bases_in * num_active_bases_out, &impl->diag_blocks));
+      impl->num_diag_blocks_in  = num_active_bases_in;
+      impl->num_diag_blocks_out = num_active_bases_out;
+    }
+
+    rstr_in  = active_rstrs_in[b_in];
+    basis_in = active_bases_in[b_in];
+    h_B_in   = B_mats_in[b_in];
+    h_B_out  = B_mats_out[b_out];
+  }
+
+  CeedCallBackend(CeedElemRestrictionGetElementSize(rstr_in, &num_nodes));
+  if (basis_in == CEED_BASIS_NONE) {
+    num_qpts = num_nodes;
+  } else {
+    CeedCallBackend(CeedBasisGetNumQuadraturePoints(basis_in, &num_qpts));
+  }
+
+  CeedCallBackend(CeedCalloc(1, &impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out]));
+  CeedOperatorDiag_Hip *diag = impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out];
+
+  CeedCallBackend(CeedElemRestrictionCreateUnsignedCopy(rstr_in, &diag->diag_rstr));
+  CeedCallBackend(CeedElemRestrictionCreateVector(diag->diag_rstr, NULL, &diag->elem_diag));
+
+  // Compile kernels
+  char *source;
+  {
+    CeedInt    num_eval_modes_in, *t_num_eval_modes_in, num_eval_modes_out, *t_num_eval_modes_out;
+    CeedSize **eval_modes_offsets_in, **eval_modes_offsets_out;
+    char      *eval_mode_offsets_in_str, *eval_mode_offsets_out_str;
+
+    CeedCall(CeedOperatorAssemblyDataGetEvalModes(data, NULL, &t_num_eval_modes_in, NULL, &eval_modes_offsets_in, NULL, &t_num_eval_modes_out, NULL,
+                                                  &eval_modes_offsets_out, NULL));
+    num_eval_modes_in  = t_num_eval_modes_in[b_in];
+    num_eval_modes_out = t_num_eval_modes_out[b_out];
+
+    CeedCallBackend(CeedBuildArrayConstantSize_Hip(ceed, "EVAL_MODE_OFFSETS_IN", num_eval_modes_in, eval_modes_offsets_in[b_in],
+                                                   &eval_mode_offsets_in_str));
+    CeedCallBackend(CeedBuildArrayConstantSize_Hip(ceed, "EVAL_MODE_OFFSETS_OUT", num_eval_modes_out, eval_modes_offsets_out[b_out],
+                                                   &eval_mode_offsets_out_str));
+
+    const char diagonal_kernel_source[] = "// Diagonal assembly source\n#include <ceed/jit-source/hip/hip-ref-operator-assemble-diagonal-block.h>\n";
+    const CeedSize len                  = strlen(diagonal_kernel_source) + strlen(eval_mode_offsets_in_str) + strlen(eval_mode_offsets_out_str) + 3;
+
+    CeedCallBackend(CeedCalloc(len, &source));
+    snprintf(source, len, "%s\n%s\n%s", eval_mode_offsets_in_str, eval_mode_offsets_out_str, diagonal_kernel_source);
+
+    CeedCallBackend(CeedFree(&eval_mode_offsets_in_str));
+    CeedCallBackend(CeedFree(&eval_mode_offsets_out_str));
+  }
+
+  CeedCallBackend(CeedElemRestrictionGetNumComponents(rstr_in, &num_comp));
+  CeedCallBackend(CeedCompile_Hip(ceed, source, "CeedOperator_LinearAssembleDiagonalBlock_Hip_Ref", &diag->module, 8, "NUM_EVAL_MODES_IN",
+                                  num_eval_modes_in, "NUM_EVAL_MODES_OUT", num_eval_modes_out, "NUM_COMP", num_comp, "NUM_NODES", num_nodes,
+                                  "NUM_QPTS", num_qpts, "TOTAL_NUM_COMP_OUT", (CeedInt)num_output_components, "BLOCK_SIZE", num_nodes, "USE_CEEDSIZE",
+                                  use_ceedsize_idx));
+  CeedCallBackend(CeedGetKernel_Hip(ceed, diag->module, "LinearDiagonalBlock", &diag->LinearDiagonal));
+
+  // Load into B_in, in order that they will be used in eval_modes_in
+  {
+    const CeedInt in_bytes = num_nodes * num_qpts * num_eval_modes_in * sizeof(CeedScalar);
+
+    CeedCallHip(ceed, hipMalloc((void **)&diag->d_B_in, in_bytes));
+    CeedCallHip(ceed, hipMemcpy(diag->d_B_in, h_B_in, in_bytes, hipMemcpyHostToDevice));
+  }
+
+  // Load into B_out, in order that they will be used in eval_modes_out
+  {
+    const CeedInt out_bytes = num_nodes * num_qpts * num_eval_modes_out * sizeof(CeedScalar);
+
+    CeedCallHip(ceed, hipMalloc((void **)&diag->d_B_out, out_bytes));
+    CeedCallHip(ceed, hipMemcpy(diag->d_B_out, h_B_out, out_bytes, hipMemcpyHostToDevice));
+  }
+  CeedCallBackend(CeedFree(&source));
+  CeedCallBackend(CeedDestroy(&ceed));
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
+// Diagonal assembly with several active bases, one block per pair
+//------------------------------------------------------------------------------
+static int CeedOperatorAssembleDiagonalBlocks_Hip(CeedOperator op, CeedVector assembled, CeedRequest *request) {
+  Ceed                     ceed;
+  CeedInt                  use_ceedsize_idx = 0, num_active_bases_in, num_active_bases_out;
+  CeedSize                 assembled_length, assembled_qf_length;
+  const CeedScalar        *assembled_qf_array;
+  CeedVector               assembled_qf   = NULL;
+  CeedElemRestriction      assembled_rstr = NULL, *active_rstrs_in, *active_rstrs_out;
+  CeedBasis               *active_bases_in, *active_bases_out;
+  CeedOperator_Hip        *impl;
+  CeedOperatorAssemblyData data;
+
+  CeedCallBackend(CeedOperatorGetCeed(op, &ceed));
+  CeedCallBackend(CeedOperatorGetData(op, &impl));
+
+  // Assemble QFunction
+  CeedCallBackend(CeedOperatorLinearAssembleQFunctionBuildOrUpdate(op, &assembled_qf, &assembled_rstr, request));
+  CeedCallBackend(CeedElemRestrictionDestroy(&assembled_rstr));
+  CeedCallBackend(CeedVectorGetArrayRead(assembled_qf, CEED_MEM_DEVICE, &assembled_qf_array));
+
+  // Use CeedSize indices if the arrays are too long for CeedInt
+  CeedCallBackend(CeedVectorGetLength(assembled, &assembled_length));
+  CeedCallBackend(CeedVectorGetLength(assembled_qf, &assembled_qf_length));
+  if ((assembled_length > INT_MAX) || (assembled_qf_length > INT_MAX)) use_ceedsize_idx = 1;
+
+  // Active bases and restrictions
+  CeedCallBackend(CeedOperatorGetOperatorAssemblyData(op, &data));
+  CeedCallBackend(CeedOperatorAssemblyDataGetBases(data, &num_active_bases_in, &active_bases_in, NULL, &num_active_bases_out, &active_bases_out,
+                                                   NULL));
+  CeedCallBackend(CeedOperatorAssemblyDataGetElemRestrictions(data, NULL, &active_rstrs_in, NULL, &active_rstrs_out));
+
+  // Loop over all active bases (find matching input/output pairs)
+  for (CeedInt b = 0; b < CeedIntMin(num_active_bases_in, num_active_bases_out); b++) {
+    CeedInt b_in, b_out;
+
+    if (num_active_bases_in <= num_active_bases_out) {
+      b_in = b;
+      for (b_out = 0; b_out < num_active_bases_out; b_out++) {
+        if (active_bases_in[b_in] == active_bases_out[b_out]) break;
+      }
+      if (b_out == num_active_bases_out) continue;  // No matching output basis found
+    } else {
+      b_out = b;
+      for (b_in = 0; b_in < num_active_bases_in; b_in++) {
+        if (active_bases_in[b_in] == active_bases_out[b_out]) break;
+      }
+      if (b_in == num_active_bases_in) continue;  // No matching input basis found
+    }
+    CeedCheck(active_rstrs_in[b_in] == active_rstrs_out[b_out], ceed, CEED_ERROR_UNSUPPORTED,
+              "Cannot assemble operator diagonal with different input and output active element restrictions");
+
+    // Setup, if needed
+    if (!impl->diag_blocks || !impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out]) {
+      CeedCallBackend(CeedOperatorAssembleDiagonalBlockSetup_Hip(op, b_in, b_out, use_ceedsize_idx));
+    }
+    CeedOperatorDiag_Hip *diag = impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out];
+    CeedInt               num_elem, num_nodes;
+
+    CeedCallBackend(CeedVectorSetValue(diag->elem_diag, 0.0));
+
+    // Only assemble diagonal if the basis has nodes, otherwise inputs are null pointers
+    CeedCallBackend(CeedElemRestrictionGetElementSize(diag->diag_rstr, &num_nodes));
+    if (num_nodes > 0) {
+      CeedScalar *elem_diag_array;
+      CeedInt     elems_per_block = 1, grid;
+
+      CeedCallBackend(CeedElemRestrictionGetNumElements(diag->diag_rstr, &num_elem));
+      CeedCallBackend(CeedVectorGetArray(diag->elem_diag, CEED_MEM_DEVICE, &elem_diag_array));
+
+      // Compute the diagonal of B^T D B for this pair
+      grid         = CeedDivUpInt(num_elem, elems_per_block);
+      void *args[] = {(void *)&num_elem, &diag->d_B_in, &diag->d_B_out, &assembled_qf_array, &elem_diag_array};
+
+      CeedCallBackend(CeedRunKernelDim_Hip(ceed, diag->LinearDiagonal, grid, num_nodes, 1, elems_per_block, args));
+      CeedCallBackend(CeedVectorRestoreArray(diag->elem_diag, &elem_diag_array));
+    }
+
+    // Add this pair's contribution to the local operator diagonal
+    CeedCallBackend(CeedElemRestrictionApply(diag->diag_rstr, CEED_TRANSPOSE, diag->elem_diag, assembled, request));
+  }
+
+  // Restore and cleanup
+  CeedCallBackend(CeedVectorRestoreArrayRead(assembled_qf, &assembled_qf_array));
+  CeedCallBackend(CeedVectorDestroy(&assembled_qf));
+  CeedCallBackend(CeedDestroy(&ceed));
+  return CEED_ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
 // Assemble Linear Diagonal
 //------------------------------------------------------------------------------
 static int CeedOperatorLinearAssembleAddDiagonal_Hip(CeedOperator op, CeedVector assembled, CeedRequest *request) {
-  CeedCallBackend(CeedOperatorAssembleDiagonalCore_Hip(op, assembled, request, false));
+  CeedInt                  num_active_bases_in, num_active_bases_out;
+  CeedOperatorAssemblyData data;
+
+  CeedCallBackend(CeedOperatorGetOperatorAssemblyData(op, &data));
+  CeedCallBackend(CeedOperatorAssemblyDataGetBases(data, &num_active_bases_in, NULL, NULL, &num_active_bases_out, NULL, NULL));
+  if (num_active_bases_in > 1 || num_active_bases_out > 1) {
+    CeedCallBackend(CeedOperatorAssembleDiagonalBlocks_Hip(op, assembled, request));
+  } else {
+    CeedCallBackend(CeedOperatorAssembleDiagonalCore_Hip(op, assembled, request, false));
+  }
   return CEED_ERROR_SUCCESS;
 }
 
