@@ -52,7 +52,7 @@ CEED_QFUNCTION(mixed_Hdiv_L2)(void *ctx, CeedInt Q, const CeedScalar *const *in,
 
     // 2) Compute J^T*J*u * w /detJ
     for (CeedInt k = 0; k < 2; k++) {
-      v[k][i] = 0;
+      v[k][i] = (CeedScalar)0.0;
       for (CeedInt m = 0; m < 2; m++) v[k][i] += JT_J[k][m] * u[m][i] * w[i] / det_J;
     }
     div_v[i] = div_u[i] * w[i] / det_J - p[i] * w[i];
