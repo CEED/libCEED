@@ -12,6 +12,7 @@ On this page we provide a summary of the main API changes, new features and exam
 - Add caching for CPU, CUDA, and HIP JiT kernels. Cached files are stored in `CEED_CACHE_BASE_DIR` and can be removed via `make clean-cache`.
   Caching uses a two-stage approach, first checking if the source matches any in-memory cached files, then falling back to checking whether the preprocessed source matched the hash of any disk-cached files.
 - Add `CEED_CUDA_JIT_FLAGS` and `CEED_HIP_JIT_FLAGS` environment variables to pass additional flags to the compiler for CUDA and HIP JiT kernels.
+- Add support for `CeedOperator` diagonal assembly for operators with multiple active fields with different bases for `/gpu/cuda/ref` and `/gpu/hip/ref`.
 
 (v1-1-2)=
 

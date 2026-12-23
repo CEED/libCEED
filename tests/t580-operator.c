@@ -18,7 +18,7 @@ int main(int argc, char **argv) {
   CeedOperator        op_mass;
   CeedVector          x, assembled, u, v;
   CeedInt             dim = 2, p = 8, q = 3, px = 2;
-  CeedInt             n_x = 1, n_y = 1;  // Currently only implemented for single element
+  CeedInt             n_x = 3, n_y = 2;
   CeedInt             row, column, offset;
   CeedInt             num_elem = n_x * n_y, num_faces = (n_x + 1) * n_y + (n_y + 1) * n_x;
   CeedInt             num_dofs_x = (n_x + 1) * (n_y + 1), num_dofs_u = num_faces * 2, num_qpts = q * q;
@@ -58,13 +58,17 @@ int main(int argc, char **argv) {
       }
     }
   }
-  bool    orient_u_local[8] = {false, false, false, false, true, true, true, true};
-  CeedInt ind_u_local[8]    = {0, 1, 6, 7, 2, 3, 4, 5};
+  bool orient_u_local[8] = {false, false, false, false, true, true, true, true};
   for (CeedInt j = 0; j < n_y; j++) {
     for (CeedInt i = 0; i < n_x; i++) {
+      const CeedInt e = i + j * n_x, bottom = i + j * n_x, top = bottom + n_x;
+      const CeedInt left = n_x * (n_y + 1) + i + j * (n_x + 1), right = left + 1;
+      // Local order (see t330-basis.h): bottom (0,1), right (2,3), top (4,5), left (6,7)
+      const CeedInt ind_u_local[8] = {2 * bottom, 2 * bottom + 1, 2 * right, 2 * right + 1, 2 * top, 2 * top + 1, 2 * left, 2 * left + 1};
+
       for (CeedInt k = 0; k < p; k++) {
-        ind_u[k]    = ind_u_local[k];
-        orient_u[k] = orient_u_local[k];
+        ind_u[p * e + k]    = ind_u_local[k];
+        orient_u[p * e + k] = orient_u_local[k];
       }
     }
   }
@@ -129,6 +133,29 @@ int main(int argc, char **argv) {
       }
     }
     CeedVectorRestoreArrayRead(assembled, &assembled_array);
+  }
+
+  // Check orientations: for u = (x, y), u^T M u = int |u|^2 = 2/3
+  {
+    CeedScalar        u_array[num_dofs_u], sum = 0.0;
+    const CeedScalar *v_array;
+    const CeedInt     num_horizontal = n_x * (n_y + 1);
+
+    for (CeedInt edge = 0; edge < num_faces; edge++) {
+      CeedScalar value;
+
+      if (edge < num_horizontal)
+        value = -(edge / n_x) / (CeedScalar)n_y * (0.5 / n_x);  // -y h_x / 2
+      else
+        value = ((edge - num_horizontal) % (n_x + 1)) / (CeedScalar)n_x * (0.5 / n_y);  // x h_y / 2
+      u_array[2 * edge] = u_array[2 * edge + 1] = value;
+    }
+    CeedVectorSetArray(u, CEED_MEM_HOST, CEED_COPY_VALUES, u_array);
+    CeedOperatorApply(op_mass, u, v, CEED_REQUEST_IMMEDIATE);
+    CeedVectorGetArrayRead(v, CEED_MEM_HOST, &v_array);
+    for (CeedInt i = 0; i < num_dofs_u; i++) sum += u_array[i] * v_array[i];
+    CeedVectorRestoreArrayRead(v, &v_array);
+    if (fabs(sum - 2. / 3.) > 100. * CEED_EPSILON) printf("Error in orientations: u^T M u = %f != %f\n", sum, 2. / 3.);
   }
 
   // Cleanup
