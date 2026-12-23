@@ -15,7 +15,7 @@ CEED_QFUNCTION_HELPER int AlphaMatTransposeMatMult2x2(const CeedScalar alpha, co
                                                       CeedScalar C[2][2]) {
   for (CeedInt j = 0; j < 2; j++) {
     for (CeedInt k = 0; k < 2; k++) {
-      C[j][k] = 0;
+      C[j][k] = (CeedScalar)0.0;
       for (CeedInt m = 0; m < 2; m++) {
         C[j][k] += alpha * A[m][j] * B[m][k];
       }
