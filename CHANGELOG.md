@@ -6,6 +6,10 @@ On this page we provide a summary of the main API changes, new features and exam
 
 ## Current `main` branch
 
+### Bug fixes
+
+- Fix CUDA Graph capture in the `/gpu/cuda/gen` backend for composite operators with sub-operators that have no elements.
+
 ### New features
 
 - Add `CEED_CUDA_ERROR_ON_DOUBLE_PRECISION_USE` environment variable, which makes single precision CUDA JiT compilation fail on double precision instructions.
