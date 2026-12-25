@@ -137,6 +137,13 @@ static int CeedOperatorApplyAddCore_Cuda_gen(CeedOperator op, CUstream stream, c
   CeedOperatorField      *op_input_fields, *op_output_fields;
   CeedOperator_Cuda_gen  *data;
 
+  // If the operator has no elements, return early so we do not launch an empty kernel
+  CeedCallBackend(CeedOperatorGetNumElements(op, &num_elem));
+  if (num_elem == 0) {
+    *is_run_good = true;
+    return CEED_ERROR_SUCCESS;
+  }
+
   // Build the operator kernel
   CeedCallBackend(CeedOperatorBuildKernel_Cuda_gen(op, is_run_good));
   if (!(*is_run_good)) return CEED_ERROR_SUCCESS;
@@ -146,7 +153,6 @@ static int CeedOperatorApplyAddCore_Cuda_gen(CeedOperator op, CUstream stream, c
   CeedCallBackend(CeedOperatorGetData(op, &data));
   CeedCallBackend(CeedOperatorGetQFunction(op, &qf));
   CeedCallBackend(CeedQFunctionGetData(qf, &qf_data));
-  CeedCallBackend(CeedOperatorGetNumElements(op, &num_elem));
   CeedCallBackend(CeedOperatorGetFields(op, &num_input_fields, &op_input_fields, &num_output_fields, &op_output_fields));
   CeedCallBackend(CeedQFunctionGetFields(qf, NULL, &qf_input_fields, NULL, &qf_output_fields));
 
