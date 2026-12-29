@@ -553,8 +553,11 @@ static int CeedOperatorApplyAddComposite_Cuda_gen(CeedOperator op, CeedVector in
     if (capture_ok) {
       // Still call EndCapture if capture is invalidated mid-way.
       for (CeedInt i = 0; i < num_suboperators; i++) {
-        bool is_run_good = true;
+        CeedInt num_elem;
+        bool    is_run_good = true;
 
+        CeedCallBackend(CeedOperatorGetNumElements(sub_operators[i], &num_elem));
+        if (num_elem == 0) continue;
         // Critical: still need to error if this function returns non-zero; we do not know what state the vectors are in and
         // ignoring the error leads to issues at destruction-time (vectors that think there are readers when there are none)
         CeedCallBackend(CeedOperatorApplyAddCore_Cuda_gen(sub_operators[i], capture_stream, input_arr, output_arr, &is_run_good, request));
