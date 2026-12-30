@@ -1709,6 +1709,7 @@ static int CeedOperatorAssembleDiagonalBlocks_Cuda(CeedOperator op, CeedVector a
     if (!impl->diag_blocks || !impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out]) {
       CeedCallBackend(CeedOperatorAssembleDiagonalBlockSetup_Cuda(op, b_in, b_out, use_ceedsize_idx));
     }
+    assert(impl->diag_blocks && impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out]);
     CeedOperatorDiag_Cuda *diag = impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out];
     CeedInt                num_elem, num_nodes;
 

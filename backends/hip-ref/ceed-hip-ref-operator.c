@@ -1704,6 +1704,7 @@ static int CeedOperatorAssembleDiagonalBlocks_Hip(CeedOperator op, CeedVector as
     if (!impl->diag_blocks || !impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out]) {
       CeedCallBackend(CeedOperatorAssembleDiagonalBlockSetup_Hip(op, b_in, b_out, use_ceedsize_idx));
     }
+    assert(impl->diag_blocks && impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out]);
     CeedOperatorDiag_Hip *diag = impl->diag_blocks[b_in * impl->num_diag_blocks_out + b_out];
     CeedInt               num_elem, num_nodes;
 
