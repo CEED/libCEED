@@ -10,7 +10,6 @@
 #pragma once
 
 #include <ceed/types.h>
-#include "cpu-gen-utils.h"
 
 //------------------------------------------------------------------------------
 // At-Points Basis Helpers
@@ -151,19 +150,15 @@ static inline int CeedBasis_Apply_NoTranspose_Interp_Tensor_1D(const CeedScalar 
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
-static inline int CeedBasis_Apply_NoTranspose_Interp_Tensor_2D(const CeedScalar *interp_1d, const CeedScalar *u, CeedScalar *v) {
-  CeedScalar temp[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D)];
-
-  TensorContract_Apply_NoTranspose<NUM_COMP * P_1D, P_1D, BLOCK_SIZE, Q_1D>(interp_1d, u, temp);
-  TensorContract_Apply_NoTranspose<NUM_COMP, P_1D, BLOCK_SIZE * Q_1D, Q_1D>(interp_1d, temp, v);
+static inline int CeedBasis_Apply_NoTranspose_Interp_Tensor_2D(const CeedScalar *interp_1d, const CeedScalar *u, CeedScalar *v, CeedScalar *temp_0) {
+  TensorContract_Apply_NoTranspose<NUM_COMP * P_1D, P_1D, BLOCK_SIZE, Q_1D>(interp_1d, u, temp_0);
+  TensorContract_Apply_NoTranspose<NUM_COMP, P_1D, BLOCK_SIZE * Q_1D, Q_1D>(interp_1d, temp_0, v);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
-static inline int CeedBasis_Apply_NoTranspose_Interp_Tensor_3D(const CeedScalar *interp_1d, const CeedScalar *u, CeedScalar *v) {
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-
+static inline int CeedBasis_Apply_NoTranspose_Interp_Tensor_3D(const CeedScalar *interp_1d, const CeedScalar *u, CeedScalar *v, CeedScalar *temp_0,
+                                                               CeedScalar *temp_1) {
   TensorContract_Apply_NoTranspose<NUM_COMP * P_1D * P_1D, P_1D, BLOCK_SIZE, Q_1D>(interp_1d, u, temp_0);
   TensorContract_Apply_NoTranspose<NUM_COMP * P_1D, P_1D, BLOCK_SIZE * Q_1D, Q_1D>(interp_1d, temp_0, temp_1);
   TensorContract_Apply_NoTranspose<NUM_COMP, P_1D, BLOCK_SIZE * Q_1D * Q_1D, Q_1D>(interp_1d, temp_1, v);
@@ -172,38 +167,31 @@ static inline int CeedBasis_Apply_NoTranspose_Interp_Tensor_3D(const CeedScalar 
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
 static inline int CeedBasis_Apply_NoTranspose_Interp_AtPoints_Tensor_1D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                        const CeedScalar *u, CeedScalar *v_points) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D] = {0.};
-
-  // CeedBasis_Apply_NoTranspose_Interp_Tensor_1D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, u_cheby);
-  CeedBasis_Apply_NoTranspose_Interp_Tensor_1D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, u_cheby);
-  TensorContract_Apply_NoTranspose<NUM_COMP, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(x_ref_cheby, u_cheby, v_points);
+                                                                        const CeedScalar *u, CeedScalar *v_points, CeedScalar *temp_cheby) {
+  CeedBasis_Apply_NoTranspose_Interp_Tensor_1D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, temp_cheby);
+  TensorContract_Apply_NoTranspose<NUM_COMP, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(x_ref_cheby, temp_cheby, v_points);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
 static inline int CeedBasis_Apply_NoTranspose_Interp_AtPoints_Tensor_2D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                        const CeedScalar *u, CeedScalar *v_points) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D];
-  CeedScalar temp[BLOCK_SIZE * NUM_COMP * Q_1D * NUM_POINTS];
-
-  CeedBasis_Apply_NoTranspose_Interp_Tensor_2D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, u_cheby);
-  TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], u_cheby,
-                                                                                      temp);
-  TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp, v_points);
+                                                                        const CeedScalar *u, CeedScalar *v_points, CeedScalar *temp_cheby,
+                                                                        CeedScalar *temp_0) {
+  CeedBasis_Apply_NoTranspose_Interp_Tensor_2D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, temp_cheby, temp_0);
+  TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_cheby,
+                                                                                      temp_0);
+  TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
+                                                                                   v_points);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
 static inline int CeedBasis_Apply_NoTranspose_Interp_AtPoints_Tensor_3D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                        const CeedScalar *u, CeedScalar *v_points) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D * Q_1D];
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D * NUM_POINTS];
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * Q_1D * NUM_POINTS];
-
-  CeedBasis_Apply_NoTranspose_Interp_Tensor_3D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, u_cheby);
+                                                                        const CeedScalar *u, CeedScalar *v_points, CeedScalar *temp_cheby,
+                                                                        CeedScalar *temp_0, CeedScalar *temp_1) {
+  CeedBasis_Apply_NoTranspose_Interp_Tensor_3D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, temp_cheby, temp_0, temp_1);
   TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D],
-                                                                                             u_cheby, temp_0);
+                                                                                             temp_cheby, temp_0);
   TensorContract_Apply_Points_NoTranspose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
                                                                                           temp_1);
   TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[2 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_1,
@@ -223,22 +211,18 @@ static inline int CeedBasis_Apply_Transpose_Interp_Tensor_1D(const CeedScalar *i
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
-static inline int CeedBasis_Apply_Transpose_Interp_Tensor_2D(const CeedScalar *interp_1d, const CeedScalar *u, CeedScalar *v) {
-  CeedScalar temp[BLOCK_SIZE * NUM_COMP * P_1D * CeedIntMax(Q_1D, P_1D)];
-
-  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE, P_1D>(interp_1d, u, temp);
+static inline int CeedBasis_Apply_Transpose_Interp_Tensor_2D(const CeedScalar *interp_1d, const CeedScalar *u, CeedScalar *v, CeedScalar *temp_0) {
+  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE, P_1D>(interp_1d, u, temp_0);
   if (APPLY_ADD)
-    TensorContract_ApplyAdd_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp, v);
+    TensorContract_ApplyAdd_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp_0, v);
   else
-    TensorContract_Apply_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp, v);
+    TensorContract_Apply_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp_0, v);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
-static inline int CeedBasis_Apply_Transpose_Interp_Tensor_3D(const CeedScalar *interp_1d, const CeedScalar *u, CeedScalar *v) {
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * P_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * P_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-
+static inline int CeedBasis_Apply_Transpose_Interp_Tensor_3D(const CeedScalar *interp_1d, const CeedScalar *u, CeedScalar *v, CeedScalar *temp_0,
+                                                             CeedScalar *temp_1) {
   TensorContract_Apply_Transpose<NUM_COMP * Q_1D * Q_1D, Q_1D, BLOCK_SIZE, P_1D>(interp_1d, u, temp_0);
   TensorContract_Apply_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp_0, temp_1);
   if (APPLY_ADD)
@@ -250,40 +234,34 @@ static inline int CeedBasis_Apply_Transpose_Interp_Tensor_3D(const CeedScalar *i
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
 static inline int CeedBasis_Apply_Transpose_Interp_AtPoints_Tensor_1D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                      const CeedScalar *u_points, CeedScalar *v) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D];
-
-  TensorContract_Apply_Transpose<NUM_COMP, BLOCK_SIZE * NUM_POINTS, 1, Q_1D>(x_ref_cheby, u_points, u_cheby);
-  CeedBasis_Apply_Transpose_Interp_Tensor_1D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, u_cheby, v);
+                                                                      const CeedScalar *u_points, CeedScalar *v, CeedScalar *temp_cheby) {
+  TensorContract_Apply_Transpose<NUM_COMP, BLOCK_SIZE * NUM_POINTS, 1, Q_1D>(x_ref_cheby, u_points, temp_cheby);
+  CeedBasis_Apply_Transpose_Interp_Tensor_1D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, temp_cheby, v);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
 static inline int CeedBasis_Apply_Transpose_Interp_AtPoints_Tensor_2D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                      const CeedScalar *u_points, CeedScalar *v) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D];
-  CeedScalar temp[BLOCK_SIZE * NUM_COMP * Q_1D * NUM_POINTS];
+                                                                      const CeedScalar *u_points, CeedScalar *v, CeedScalar *temp_cheby,
+                                                                      CeedScalar *temp_0) {
+  TensorContract_Apply_Points_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], u_points, temp_0);
+  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, NUM_POINTS, 1, BLOCK_SIZE * Q_1D>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
+                                                                                    temp_cheby);
 
-  TensorContract_Apply_Points_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], u_points, temp);
-  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, NUM_POINTS, 1, BLOCK_SIZE * Q_1D>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp, u_cheby);
-
-  CeedBasis_Apply_Transpose_Interp_Tensor_2D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, u_cheby, v);
+  CeedBasis_Apply_Transpose_Interp_Tensor_2D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, temp_cheby, v, temp_0);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
 static inline int CeedBasis_Apply_Transpose_Interp_AtPoints_Tensor_3D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                      const CeedScalar *u_points, CeedScalar *v) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D * Q_1D];
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D * NUM_POINTS];
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * Q_1D * NUM_POINTS * NUM_POINTS];
-
+                                                                      const CeedScalar *u_points, CeedScalar *v, CeedScalar *temp_cheby,
+                                                                      CeedScalar *temp_0, CeedScalar *temp_1) {
   TensorContract_Apply_Points_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[2 * BLOCK_SIZE * NUM_POINTS * Q_1D], u_points, temp_1);
   TensorContract_Apply_Points_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_1,
                                                                                         temp_0);
   TensorContract_Apply_Transpose<NUM_COMP * Q_1D * Q_1D, NUM_POINTS, 1, BLOCK_SIZE * Q_1D>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
-                                                                                           u_cheby);
-  CeedBasis_Apply_Transpose_Interp_Tensor_3D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, u_cheby, v);
+                                                                                           temp_cheby);
+  CeedBasis_Apply_Transpose_Interp_Tensor_3D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, temp_cheby, v, temp_0, temp_1);
   return CEED_ERROR_SUCCESS;
 }
 
@@ -300,23 +278,18 @@ static inline int CeedBasis_Apply_NoTranspose_Grad_Tensor_1D(const CeedScalar *i
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
 static inline int CeedBasis_Apply_NoTranspose_Grad_Tensor_2D(const CeedScalar *interp_1d, const CeedScalar *grad_1d, const CeedScalar *u,
-                                                             CeedScalar *v) {
-  CeedScalar temp[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D)];
+                                                             CeedScalar *v, CeedScalar *temp_0) {
+  TensorContract_Apply_NoTranspose<NUM_COMP * P_1D, P_1D, BLOCK_SIZE, Q_1D>(grad_1d, u, temp_0);
+  TensorContract_Apply_NoTranspose<NUM_COMP, P_1D, BLOCK_SIZE * Q_1D, Q_1D>(interp_1d, temp_0, v);
 
-  TensorContract_Apply_NoTranspose<NUM_COMP * P_1D, P_1D, BLOCK_SIZE, Q_1D>(grad_1d, u, temp);
-  TensorContract_Apply_NoTranspose<NUM_COMP, P_1D, BLOCK_SIZE * Q_1D, Q_1D>(interp_1d, temp, v);
-
-  TensorContract_Apply_NoTranspose<NUM_COMP * P_1D, P_1D, BLOCK_SIZE, Q_1D>(interp_1d, u, temp);
-  TensorContract_Apply_NoTranspose<NUM_COMP, P_1D, BLOCK_SIZE * Q_1D, Q_1D>(grad_1d, temp, &v[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D]);
+  TensorContract_Apply_NoTranspose<NUM_COMP * P_1D, P_1D, BLOCK_SIZE, Q_1D>(interp_1d, u, temp_0);
+  TensorContract_Apply_NoTranspose<NUM_COMP, P_1D, BLOCK_SIZE * Q_1D, Q_1D>(grad_1d, temp_0, &v[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D]);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
 static inline int CeedBasis_Apply_NoTranspose_Grad_Tensor_3D(const CeedScalar *interp_1d, const CeedScalar *grad_1d, const CeedScalar *u,
-                                                             CeedScalar *v) {
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-
+                                                             CeedScalar *v, CeedScalar *temp_0, CeedScalar *temp_1) {
   TensorContract_Apply_NoTranspose<NUM_COMP * P_1D * P_1D, P_1D, BLOCK_SIZE, Q_1D>(grad_1d, u, temp_0);
   TensorContract_Apply_NoTranspose<NUM_COMP * P_1D, P_1D, BLOCK_SIZE * Q_1D, Q_1D>(interp_1d, temp_0, temp_1);
   TensorContract_Apply_NoTranspose<NUM_COMP, P_1D, BLOCK_SIZE * Q_1D * Q_1D, Q_1D>(interp_1d, temp_1, v);
@@ -335,10 +308,7 @@ static inline int CeedBasis_Apply_NoTranspose_Grad_Tensor_3D(const CeedScalar *i
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
 static inline int CeedBasis_Apply_NoTranspose_Grad_Collo_Tensor_3D(const CeedScalar *interp_1d, const CeedScalar *collo_grad_1d, const CeedScalar *u,
-                                                                   CeedScalar *v) {
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-
+                                                                   CeedScalar *v, CeedScalar *temp_0, CeedScalar *temp_1) {
   TensorContract_Apply_NoTranspose<NUM_COMP * P_1D * P_1D, P_1D, BLOCK_SIZE, Q_1D>(interp_1d, u, temp_0);
   TensorContract_Apply_NoTranspose<NUM_COMP * P_1D, P_1D, BLOCK_SIZE * Q_1D, Q_1D>(interp_1d, temp_0, temp_1);
   TensorContract_Apply_NoTranspose<NUM_COMP, P_1D, BLOCK_SIZE * Q_1D * Q_1D, Q_1D>(interp_1d, temp_1, temp_0);
@@ -353,58 +323,53 @@ static inline int CeedBasis_Apply_NoTranspose_Grad_Collo_Tensor_3D(const CeedSca
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
 static inline int CeedBasis_Apply_NoTranspose_Grad_AtPoints_Tensor_1D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                      const CeedScalar *dx_ref_cheby, const CeedScalar *u, CeedScalar *v_points) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D];
-
-  CeedBasis_Apply_NoTranspose_Interp_Tensor_1D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, u_cheby);
-  TensorContract_Apply_NoTranspose<NUM_COMP, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(dx_ref_cheby, u_cheby, v_points);
+                                                                      const CeedScalar *dx_ref_cheby, const CeedScalar *u, CeedScalar *v_points,
+                                                                      CeedScalar *temp_cheby) {
+  CeedBasis_Apply_NoTranspose_Interp_Tensor_1D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, temp_cheby);
+  TensorContract_Apply_NoTranspose<NUM_COMP, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(dx_ref_cheby, temp_cheby, v_points);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
 static inline int CeedBasis_Apply_NoTranspose_Grad_AtPoints_Tensor_2D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                      const CeedScalar *dx_ref_cheby, const CeedScalar *u, CeedScalar *v_points) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D];
-  CeedScalar temp[BLOCK_SIZE * NUM_COMP * Q_1D * NUM_POINTS];
+                                                                      const CeedScalar *dx_ref_cheby, const CeedScalar *u, CeedScalar *v_points,
+                                                                      CeedScalar *temp_cheby, CeedScalar *temp_0) {
+  CeedBasis_Apply_NoTranspose_Interp_Tensor_2D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, temp_cheby, temp_0);
 
-  CeedBasis_Apply_NoTranspose_Interp_Tensor_2D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, u_cheby);
+  TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_cheby,
+                                                                                      temp_0);
+  TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
+                                                                                   v_points);
 
-  TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], u_cheby,
-                                                                                      temp);
-  TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp, v_points);
-
-  TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], u_cheby,
-                                                                                      temp);
-  TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp,
+  TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_cheby,
+                                                                                      temp_0);
+  TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
                                                                                    &v_points[1 * BLOCK_SIZE * NUM_COMP * NUM_POINTS]);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D>
 static inline int CeedBasis_Apply_NoTranspose_Grad_AtPoints_Tensor_3D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                      const CeedScalar *dx_ref_cheby, const CeedScalar *u, CeedScalar *v_points) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D * Q_1D];
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D * NUM_POINTS];
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * Q_1D * NUM_POINTS];
-
-  CeedBasis_Apply_NoTranspose_Interp_Tensor_3D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, u_cheby);
+                                                                      const CeedScalar *dx_ref_cheby, const CeedScalar *u, CeedScalar *v_points,
+                                                                      CeedScalar *temp_cheby, CeedScalar *temp_0, CeedScalar *temp_1) {
+  CeedBasis_Apply_NoTranspose_Interp_Tensor_3D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D>(interp_cheby_1d, u, temp_cheby, temp_0, temp_1);
 
   TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D],
-                                                                                             u_cheby, temp_0);
+                                                                                             temp_cheby, temp_0);
   TensorContract_Apply_Points_NoTranspose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
                                                                                           temp_1);
   TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[2 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_1,
                                                                                    &v_points[0 * BLOCK_SIZE * NUM_COMP * NUM_POINTS]);
 
   TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D],
-                                                                                             u_cheby, temp_0);
+                                                                                             temp_cheby, temp_0);
   TensorContract_Apply_Points_NoTranspose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
                                                                                           temp_1);
   TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[2 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_1,
                                                                                    &v_points[1 * BLOCK_SIZE * NUM_COMP * NUM_POINTS]);
 
   TensorContract_Apply_NoTranspose<NUM_COMP * Q_1D * Q_1D, Q_1D, 1, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D],
-                                                                                             u_cheby, temp_0);
+                                                                                             temp_cheby, temp_0);
   TensorContract_Apply_Points_NoTranspose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
                                                                                           temp_1);
   TensorContract_Apply_Points_NoTranspose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[2 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_1,
@@ -425,27 +390,22 @@ static inline int CeedBasis_Apply_Transpose_Grad_Tensor_1D(const CeedScalar *int
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
-static inline int CeedBasis_Apply_Transpose_Grad_Tensor_2D(const CeedScalar *interp_1d, const CeedScalar *grad_1d, const CeedScalar *u,
-                                                           CeedScalar *v) {
-  CeedScalar temp[BLOCK_SIZE * NUM_COMP * P_1D * CeedIntMax(Q_1D, P_1D)];
-
-  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE, P_1D>(grad_1d, u, temp);
+static inline int CeedBasis_Apply_Transpose_Grad_Tensor_2D(const CeedScalar *interp_1d, const CeedScalar *grad_1d, const CeedScalar *u, CeedScalar *v,
+                                                           CeedScalar *temp_0) {
+  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE, P_1D>(grad_1d, u, temp_0);
   if (APPLY_ADD)
-    TensorContract_ApplyAdd_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp, v);
+    TensorContract_ApplyAdd_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp_0, v);
   else
-    TensorContract_Apply_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp, v);
+    TensorContract_Apply_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp_0, v);
 
-  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE, P_1D>(interp_1d, &u[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D], temp);
-  TensorContract_ApplyAdd_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(grad_1d, temp, v);
+  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE, P_1D>(interp_1d, &u[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D], temp_0);
+  TensorContract_ApplyAdd_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * P_1D, P_1D>(grad_1d, temp_0, v);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
-static inline int CeedBasis_Apply_Transpose_Grad_Tensor_3D(const CeedScalar *interp_1d, const CeedScalar *grad_1d, const CeedScalar *u,
-                                                           CeedScalar *v) {
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * P_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * P_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-
+static inline int CeedBasis_Apply_Transpose_Grad_Tensor_3D(const CeedScalar *interp_1d, const CeedScalar *grad_1d, const CeedScalar *u, CeedScalar *v,
+                                                           CeedScalar *temp_0, CeedScalar *temp_1) {
   TensorContract_Apply_Transpose<NUM_COMP * Q_1D * Q_1D, Q_1D, BLOCK_SIZE, P_1D>(grad_1d, u, temp_0);
   TensorContract_Apply_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * P_1D, P_1D>(interp_1d, temp_0, temp_1);
   if (APPLY_ADD)
@@ -467,10 +427,7 @@ static inline int CeedBasis_Apply_Transpose_Grad_Tensor_3D(const CeedScalar *int
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
 static inline int CeedBasis_Apply_Transpose_Grad_Collo_Tensor_3D(const CeedScalar *interp_1d, const CeedScalar *collo_grad_1d, const CeedScalar *u,
-                                                                 CeedScalar *v) {
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * Q_1D * CeedIntMax(Q_1D, P_1D) * CeedIntMax(Q_1D, P_1D)];
-
+                                                                 CeedScalar *v, CeedScalar *temp_0, CeedScalar *temp_1) {
   TensorContract_Apply_Transpose<NUM_COMP * Q_1D * Q_1D, Q_1D, BLOCK_SIZE, Q_1D>(collo_grad_1d, u, temp_0);
   TensorContract_ApplyAdd_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * Q_1D, Q_1D>(collo_grad_1d, &u[1 * BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D * Q_1D],
                                                                                     temp_0);
@@ -488,61 +445,56 @@ static inline int CeedBasis_Apply_Transpose_Grad_Collo_Tensor_3D(const CeedScala
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
 static inline int CeedBasis_Apply_Transpose_Grad_AtPoints_Tensor_1D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                    const CeedScalar *dx_ref_cheby, const CeedScalar *u_points, CeedScalar *v) {
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D];
-
-  TensorContract_Apply_Transpose<NUM_COMP, BLOCK_SIZE * NUM_POINTS, 1, Q_1D>(dx_ref_cheby, u_points, u_cheby);
-  CeedBasis_Apply_Transpose_Interp_Tensor_1D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, u_cheby, v);
+                                                                    const CeedScalar *dx_ref_cheby, const CeedScalar *u_points, CeedScalar *v,
+                                                                    CeedScalar *temp_cheby) {
+  TensorContract_Apply_Transpose<NUM_COMP, BLOCK_SIZE * NUM_POINTS, 1, Q_1D>(dx_ref_cheby, u_points, temp_cheby);
+  CeedBasis_Apply_Transpose_Interp_Tensor_1D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, temp_cheby, v);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
 static inline int CeedBasis_Apply_Transpose_Grad_AtPoints_Tensor_2D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                    const CeedScalar *dx_ref_cheby, const CeedScalar *u_points, CeedScalar *v) {
-  CeedScalar temp[BLOCK_SIZE * NUM_COMP * Q_1D * NUM_POINTS];
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D];
-
+                                                                    const CeedScalar *dx_ref_cheby, const CeedScalar *u_points, CeedScalar *v,
+                                                                    CeedScalar *temp_cheby, CeedScalar *temp_0) {
   TensorContract_Apply_Points_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D],
-                                                                                 &u_points[1 * BLOCK_SIZE * NUM_COMP * NUM_POINTS], temp);
-  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, BLOCK_SIZE * NUM_POINTS, 1, Q_1D>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp, u_cheby);
+                                                                                 &u_points[1 * BLOCK_SIZE * NUM_COMP * NUM_POINTS], temp_0);
+  TensorContract_Apply_Transpose<NUM_COMP * Q_1D, BLOCK_SIZE * NUM_POINTS, 1, Q_1D>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
+                                                                                    temp_cheby);
 
   TensorContract_Apply_Points_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D],
-                                                                                 &u_points[0 * BLOCK_SIZE * NUM_COMP * NUM_POINTS], temp);
-  TensorContract_ApplyAdd_Transpose<NUM_COMP * Q_1D, BLOCK_SIZE * NUM_POINTS, 1, Q_1D>(&dx_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp,
-                                                                                       u_cheby);
+                                                                                 &u_points[0 * BLOCK_SIZE * NUM_COMP * NUM_POINTS], temp_0);
+  TensorContract_ApplyAdd_Transpose<NUM_COMP * Q_1D, BLOCK_SIZE * NUM_POINTS, 1, Q_1D>(&dx_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
+                                                                                       temp_cheby);
 
-  CeedBasis_Apply_Transpose_Interp_Tensor_2D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, u_cheby, v);
+  CeedBasis_Apply_Transpose_Interp_Tensor_2D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, temp_cheby, v, temp_0);
   return CEED_ERROR_SUCCESS;
 }
 
 template <CeedInt BLOCK_SIZE, CeedInt NUM_POINTS, CeedInt NUM_COMP, CeedInt P_1D, CeedInt Q_1D, bool APPLY_ADD>
 static inline int CeedBasis_Apply_Transpose_Grad_AtPoints_Tensor_3D(const CeedScalar *interp_cheby_1d, const CeedScalar *x_ref_cheby,
-                                                                    const CeedScalar *dx_ref_cheby, const CeedScalar *u_points, CeedScalar *v) {
-  CeedScalar temp_1[BLOCK_SIZE * NUM_COMP * Q_1D * NUM_POINTS];
-  CeedScalar temp_0[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D * NUM_POINTS];
-  CeedScalar u_cheby[BLOCK_SIZE * NUM_COMP * Q_1D * Q_1D * Q_1D];
-
+                                                                    const CeedScalar *dx_ref_cheby, const CeedScalar *u_points, CeedScalar *v,
+                                                                    CeedScalar *temp_cheby, CeedScalar *temp_0, CeedScalar *temp_1) {
   TensorContract_Apply_Points_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[2 * BLOCK_SIZE * NUM_POINTS * Q_1D],
                                                                                  &u_points[2 * BLOCK_SIZE * NUM_COMP * NUM_POINTS], temp_1);
   TensorContract_Apply_Points_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_1,
                                                                                         temp_0);
   TensorContract_Apply_Transpose<NUM_COMP * Q_1D * Q_1D, NUM_POINTS, 1, BLOCK_SIZE * Q_1D>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_0,
-                                                                                           u_cheby);
+                                                                                           temp_cheby);
 
   TensorContract_Apply_Points_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[2 * BLOCK_SIZE * NUM_POINTS * Q_1D],
                                                                                  &u_points[1 * BLOCK_SIZE * NUM_COMP * NUM_POINTS], temp_1);
   TensorContract_Apply_Points_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * NUM_POINTS>(&dx_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_1,
                                                                                         temp_0);
   TensorContract_ApplyAdd_Transpose<NUM_COMP * Q_1D * Q_1D, NUM_POINTS, 1, BLOCK_SIZE * Q_1D>(&x_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D],
-                                                                                              temp_0, u_cheby);
+                                                                                              temp_0, temp_cheby);
 
   TensorContract_Apply_Points_Transpose<NUM_COMP, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[2 * BLOCK_SIZE * NUM_POINTS * Q_1D],
                                                                                  &u_points[0 * BLOCK_SIZE * NUM_COMP * NUM_POINTS], temp_1);
   TensorContract_Apply_Points_Transpose<NUM_COMP * Q_1D, Q_1D, BLOCK_SIZE * NUM_POINTS>(&x_ref_cheby[1 * BLOCK_SIZE * NUM_POINTS * Q_1D], temp_1,
                                                                                         temp_0);
   TensorContract_ApplyAdd_Transpose<NUM_COMP * Q_1D * Q_1D, NUM_POINTS, 1, BLOCK_SIZE * Q_1D>(&dx_ref_cheby[0 * BLOCK_SIZE * NUM_POINTS * Q_1D],
-                                                                                              temp_0, u_cheby);
+                                                                                              temp_0, temp_cheby);
 
-  CeedBasis_Apply_Transpose_Interp_Tensor_3D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, u_cheby, v);
+  CeedBasis_Apply_Transpose_Interp_Tensor_3D<BLOCK_SIZE, NUM_COMP, P_1D, Q_1D, APPLY_ADD>(interp_cheby_1d, temp_cheby, v, temp_0, temp_1);
   return CEED_ERROR_SUCCESS;
 }

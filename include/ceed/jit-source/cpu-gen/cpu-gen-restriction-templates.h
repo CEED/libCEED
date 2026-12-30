@@ -10,7 +10,6 @@
 #pragma once
 
 #include <ceed/types.h>
-#include "cpu-gen-utils.h"
 
 #include <math.h>
 

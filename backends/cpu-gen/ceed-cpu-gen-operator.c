@@ -72,7 +72,7 @@ static int CeedOperatorApplyAdd_Cpu_Gen(CeedOperator op, CeedVector input_vec, C
     CeedCallBackend(CeedOperatorIsAtPoints(op, &is_at_points));
     if (is_at_points) {
       CeedCallBackend(CeedOperatorAtPointsGetPoints(op, NULL, &points));
-      CeedCallBackend(CeedVectorGetArrayRead(points, CEED_MEM_HOST, &impl->points.l_vec));
+      CeedCallBackend(CeedVectorGetArrayRead(points, CEED_MEM_HOST, &impl->points.l_arr));
     }
 
     // Get active l-vecs
@@ -85,9 +85,9 @@ static int CeedOperatorApplyAdd_Cpu_Gen(CeedOperator op, CeedVector input_vec, C
 
       CeedCallBackend(CeedOperatorFieldGetVector(op_input_fields[i], &vec));
       if (vec == CEED_VECTOR_ACTIVE) {
-        impl->inputs[i].l_vec = input_arr;
+        impl->inputs[i].l_arr = input_arr;
       } else if (vec != CEED_VECTOR_NONE) {
-        CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_HOST, &impl->inputs[i].l_vec));
+        CeedCallBackend(CeedVectorGetArrayRead(vec, CEED_MEM_HOST, &impl->inputs[i].l_arr));
       }
       CeedCallBackend(CeedVectorDestroy(&vec));
     }
@@ -98,9 +98,9 @@ static int CeedOperatorApplyAdd_Cpu_Gen(CeedOperator op, CeedVector input_vec, C
 
       CeedCallBackend(CeedOperatorFieldGetVector(op_output_fields[i], &vec));
       if (vec == CEED_VECTOR_ACTIVE) {
-        impl->outputs[i].l_vec = output_arr;
+        impl->outputs[i].l_arr = output_arr;
       } else if (vec != CEED_VECTOR_NONE) {
-        CeedCallBackend(CeedVectorGetArray(vec, CEED_MEM_HOST, &impl->outputs[i].l_vec));
+        CeedCallBackend(CeedVectorGetArray(vec, CEED_MEM_HOST, &impl->outputs[i].l_arr));
       }
       CeedCallBackend(CeedVectorDestroy(&vec));
     }
@@ -110,7 +110,7 @@ static int CeedOperatorApplyAdd_Cpu_Gen(CeedOperator op, CeedVector input_vec, C
     CeedCallBackend(CeedQFunctionGetInnerContextData(qf, CEED_MEM_HOST, &ctx));
 
     // Run JiTed function
-    CeedCallBackend((*impl->function)(ctx, &impl->points, impl->inputs, impl->outputs));
+    CeedCallBackend((*impl->function)(ceed, ctx, &impl->points, impl->inputs, impl->outputs));
 
     // Restore context
     CeedCallBackend(CeedQFunctionRestoreInnerContextData(qf, &ctx));
@@ -121,9 +121,9 @@ static int CeedOperatorApplyAdd_Cpu_Gen(CeedOperator op, CeedVector input_vec, C
 
       CeedCallBackend(CeedOperatorFieldGetVector(op_input_fields[i], &vec));
       if (vec == CEED_VECTOR_ACTIVE) {
-        impl->inputs[i].l_vec = NULL;
+        impl->inputs[i].l_arr = NULL;
       } else if (vec != CEED_VECTOR_NONE) {
-        CeedCallBackend(CeedVectorRestoreArrayRead(vec, &impl->inputs[i].l_vec));
+        CeedCallBackend(CeedVectorRestoreArrayRead(vec, &impl->inputs[i].l_arr));
       }
       CeedCallBackend(CeedVectorDestroy(&vec));
     }
@@ -134,9 +134,9 @@ static int CeedOperatorApplyAdd_Cpu_Gen(CeedOperator op, CeedVector input_vec, C
 
       CeedCallBackend(CeedOperatorFieldGetVector(op_output_fields[i], &vec));
       if (vec == CEED_VECTOR_ACTIVE) {
-        impl->outputs[i].l_vec = NULL;
+        impl->outputs[i].l_arr = NULL;
       } else if (vec != CEED_VECTOR_NONE) {
-        CeedCallBackend(CeedVectorRestoreArray(vec, &impl->outputs[i].l_vec));
+        CeedCallBackend(CeedVectorRestoreArray(vec, &impl->outputs[i].l_arr));
       }
       CeedCallBackend(CeedVectorDestroy(&vec));
     }
@@ -147,7 +147,7 @@ static int CeedOperatorApplyAdd_Cpu_Gen(CeedOperator op, CeedVector input_vec, C
 
     // Finally restore points
     if (is_at_points) {
-      CeedCallBackend(CeedVectorRestoreArrayRead(points, &impl->points.l_vec));
+      CeedCallBackend(CeedVectorRestoreArrayRead(points, &impl->points.l_arr));
       CeedCallBackend(CeedVectorDestroy(&points));
     }
 

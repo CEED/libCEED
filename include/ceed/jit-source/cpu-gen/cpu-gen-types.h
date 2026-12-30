@@ -9,11 +9,12 @@
 /// Internal header for CPU JiT type definitions
 #pragma once
 
+#include <ceed.h>
 #include <ceed/types.h>
 
 typedef struct {
   // CeedVector
-  const CeedScalar *l_vec;
+  const CeedScalar *l_arr;
   // CeedElemRestriction
   const CeedInt  *offsets;
   const bool     *orients;
@@ -28,7 +29,7 @@ typedef struct {
 
 typedef struct {
   // CeedVector
-  CeedScalar *l_vec;
+  CeedScalar *l_arr;
   // CeedElemRestriction
   const CeedInt  *offsets;
   const bool     *orients;
@@ -43,9 +44,9 @@ typedef struct {
 
 typedef struct {
   // CeedVector
-  const CeedScalar *l_vec;
+  const CeedScalar *l_arr;
   // CeedElemRestriction
   const CeedInt *offsets;
 } PointsData_Cpu_Gen;
 
-typedef int (*CeedOperatorFunction_Cpu_Gen)(void *, const PointsData_Cpu_Gen *, const InputFieldData_Cpu_Gen *, OutputFieldData_Cpu_Gen *);
+typedef int (*CeedOperatorFunction_Cpu_Gen)(Ceed ceed, void *, const PointsData_Cpu_Gen *, const InputFieldData_Cpu_Gen *, OutputFieldData_Cpu_Gen *);
