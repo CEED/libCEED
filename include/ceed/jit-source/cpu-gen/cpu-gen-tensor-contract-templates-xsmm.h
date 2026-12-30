@@ -13,6 +13,11 @@
 #include <libxsmm.h>
 #include "cpu-gen-utils.h"
 
+// Patch LIBXSMM issue, revert once they fix
+#ifdef __AVX__
+#include <immintrin.h>
+#endif
+
 //------------------------------------------------------------------------------
 // Tensor Contract Generic Version
 //------------------------------------------------------------------------------
@@ -57,6 +62,10 @@ static int CeedTensorContractApply_Gen_Xsmm(const CeedScalar *t, const CeedScala
       kernel(&gemm_param);
     }
   }
+  // Patch LIBXSMM issue, revert once they fix
+#ifdef __AVX__
+  _mm256_zeroupper();
+#endif
   return CEED_ERROR_SUCCESS;
 }
 

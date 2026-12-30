@@ -1117,19 +1117,21 @@ int CeedBasisGetFlopsEstimate(CeedBasis basis, CeedTransposeMode t_mode, CeedEva
             CeedInt       grad_point_flops = 0;
 
             if (t_mode == CEED_NOTRANSPOSE) {
-              if (dim == 1)
+              if (dim == 1) {
                 grad_point_flops = 2 * Q_1d;
-              else if (dim == 2)
+              } else if (dim == 2) {
                 grad_point_flops = 4 * Q_1d * Q_1d + 4 * Q_1d;
-              else
+              } else {
                 grad_point_flops = 4 * Q_1d * Q_1d * Q_1d + 6 * Q_1d * Q_1d + 6 * Q_1d;
+              }
             } else {
-              if (dim == 1)
+              if (dim == 1) {
                 grad_point_flops = 2 * Q_1d;
-              else if (dim == 2)
+              } else if (dim == 2) {
                 grad_point_flops = 4 * Q_1d * Q_1d + 2 * Q_1d;
-              else
+              } else {
                 grad_point_flops = 4 * Q_1d * Q_1d * Q_1d + 4 * Q_1d * Q_1d + 3 * Q_1d;
+              }
             }
             *flops = tensor_flops + (CeedSize)num_points * (cheb_grad_flops + (CeedSize)num_comp * grad_point_flops);
             break;

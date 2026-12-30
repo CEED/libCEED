@@ -9,6 +9,11 @@
 #include <ceed/backend.h>
 #include <libxsmm.h>
 
+// Patch LIBXSMM issue, revert once they fix
+#ifdef __AVX__
+#include <immintrin.h>
+#endif
+
 #include "ceed-xsmm.h"
 
 //------------------------------------------------------------------------------
@@ -59,6 +64,10 @@ static int CeedTensorContractApply_Xsmm(CeedTensorContract contract, CeedInt A, 
       kernel(&gemm_param);
     }
   }
+  // Patch LIBXSMM issue, revert once they fix
+#ifdef __AVX__
+  _mm256_zeroupper();
+#endif
   return CEED_ERROR_SUCCESS;
 }
 
