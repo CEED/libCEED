@@ -44,7 +44,7 @@ CEED_QFUNCTION(mass)(void *ctx, CeedInt Q, const CeedScalar *const *in, CeedScal
     // Piola map: J^T*J*u*w/detJ
     // 1) Compute J^T * J
     CeedScalar JT_J[2][2];
-    AlphaMatTransposeMatMult2x2(1., J, J, JT_J);
+    AlphaMatTransposeMatMult2x2((CeedScalar)1., J, J, JT_J);
 
     // 2) Compute J^T*J*u * w /detJ
     for (CeedInt k = 0; k < 2; k++) {
