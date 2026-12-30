@@ -50,7 +50,7 @@
         call ceedvectorgetarrayread(xborrow,writememtype,c,coffset,err)
         call ceedvectorsetarray(xwrite,writememtype,ceed_copy_values,c,coffset,err)
         call ceedvectorrestorearrayread(xborrow,c,coffset,err)
-        
+
         call ceedvectorgetarrayread(xwrite,ceed_mem_host,c,coffset,err)
         do j=1,10
           diff = c(j+coffset)-(9+j)
