@@ -55,9 +55,9 @@ As such, we cannot accept pull requests (PRs) containing code predominantly gene
 LLMs may be used to aid the development of code for PRs; however, the individual submitting the PR must certify to its contents as described by Developer's Certificate of Origin.
 The human creating the PR is ultimately responsible for the content in the PR.
 PRs must disclose and describe all LLM usage.
+The individual submitting the PR is responsible for being able to articulate and discuss the changes in the MR with reviewers, even if an LLM was used to generate the code changes in the PR.
 
-If a reviewer requests that the review conversation be conducted with human-to-human communication and not LLMs, this request should be respected.
-The individual submitting the PR is responsible for being able to articulate and discuss the changes in the PR with reviewers, even if an LLM was used to generate the code changes in the PR.
+If a contributor or reviewer requests that conversations related to the work in this repository be conducted with human-to-human communication and not using LLMs, this request should be respected.
 
 ## Authorship
 
